@@ -253,6 +253,36 @@ O diagnóstico testa o token e mostra o formato das respostas (só nomes de camp
 
 A equipe da ligação vem do ramal do operador (`codUsuarioIntegracao` do webhook). O supervisor de cada equipe segundo o Argus aparece em *Usuários → Equipes dos supervisores*. O manual da API não lista os campos de cada linha dos relatórios de ponto. Se o Argus mandar nomes diferentes dos esperados, a tela Saúde mostra o erro com os campos recebidos, e a importação dos CSVs continua funcionando.
 
+### Rodar na sua máquina (teste) ou no servidor com pm2
+
+Precisa de **Python 3.11+** e **Node.js 20+**. Um comando instala o que falta e sobe o backend (porta 8000) e o painel (porta 3000) pelo [pm2](https://pm2.keymetrics.io/):
+
+**Windows (PowerShell, na pasta do projeto):**
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Demo
+```
+
+**Linux/Mac:**
+```bash
+./scripts/dev.sh --demo --pm2
+```
+
+`-Demo`/`--demo` cria 600 ligações fictícias para testar; sem ele, o banco começa vazio. Abra `http://localhost:3000`. No primeiro acesso, o BenCrivo pede para criar o administrador.
+
+O pm2 usa o arquivo `ecosystem.config.js` da raiz. No servidor, sem Docker:
+
+```bash
+npm --prefix frontend run build
+```
+```bash
+pm2 start ecosystem.config.js
+```
+```bash
+pm2 save && pm2 startup
+```
+
+O último comando faz o BenCrivo voltar sozinho depois de reiniciar o servidor. No Windows, use `pm2-windows-startup`. No dia a dia: `pm2 status`, `pm2 logs` e `pm2 restart all`. Para modo desenvolvimento, que recarrega ao salvar: `pm2 start ecosystem.config.js --env dev`. Para HTTPS sem Docker, coloque um proxy reverso (Caddy, Nginx ou IIS) na frente da porta 3000 e mande `/api/*` para a 8000. Veja o `Caddyfile`.
+
 ### Sem Docker (desenvolvimento)
 
 ### Pré-requisitos
