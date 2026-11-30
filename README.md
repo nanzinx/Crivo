@@ -304,7 +304,6 @@ Tudo fica no arquivo **`.env` na raiz** do repositório (modelo em [`.env.exampl
 | `ARGUS_TOKEN` | Header `Token-Signature` da API Argus | — |
 | `ARGUS_CAMPAIGN_IDS` | Campanhas do polling/backfill (`12,15`) | — |
 | `ARGUS_POLL_MINUTOS` | Intervalo do polling de segurança | `5` |
-| `ARGUS_AUDIO_CHANNELS` | `1` mono · `2` estéreo · `3` pontas A/B separadas | `1` |
 | `ARGUS_WEBHOOK_SECRET` | Segredo do webhook (`X-Webhook-Secret` ou `?secret=`) | — |
 | `DATABASE_URL` | SQLite ou `postgresql+psycopg://…` | `sqlite:///./data/crivo.db` |
 | `RECORDINGS_DIR` | Pasta com as gravações locais | `./data/gravacoes` |
