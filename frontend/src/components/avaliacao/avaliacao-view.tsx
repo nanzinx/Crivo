@@ -17,6 +17,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  PhoneOff,
   Undo2,
   X,
 } from "lucide-react";
@@ -55,8 +56,9 @@ import {
   fmtClock,
   fmtDateTime,
   fmtDur,
+  DESLIG_LABEL,
 } from "@/lib/utils";
-import { AnalisePainel, Ondas, useEscuta } from "./audio-lados";
+import { AnalisePainel, Ondas, useEscuta, type Escuta } from "./audio-lados";
 import { ESTADOS, MARCA_COR, calcular, notaTone, secaoAplica } from "./calculo";
 
 const DESFECHOS: { v: Desfecho; label: string; dica: string }[] = [
@@ -485,9 +487,21 @@ export function AvaliacaoView({
               </div>
               <Nota calc={calc} />
             </div>
-            <div className="mt-3 rounded-xl bg-raised px-3 py-2 text-xs">
-              <span className="text-ink-muted">Operador tabulou: </span>
-              <b className="font-medium">{call.tabulacao_operador || "—"}</b>
+            <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+              <div className="rounded-xl bg-raised px-3 py-2 text-xs">
+                <span className="text-ink-muted">Operador tabulou: </span>
+                <b className="font-medium">{call.tabulacao_operador || "—"}</b>
+              </div>
+              <div
+                className="flex items-center gap-1.5 rounded-xl bg-raised px-3 py-2 text-xs"
+                title={call.desligamento_detalhe ? `Sinalização: ${call.desligamento_detalhe}` : "O Argus não informou quem desligou"}
+              >
+                <PhoneOff className="h-3.5 w-3.5 text-ink-muted" />
+                <span className="text-ink-muted">Desligou:</span>
+                <b className={cn("font-medium", call.desligado_por === "CLIENTE" && "text-brand", call.desligado_por === "OPERADOR" && "text-warn")}>
+                  {call.desligado_por ? (DESLIG_LABEL[call.desligado_por] ?? call.desligado_por) : "—"}
+                </b>
+              </div>
             </div>
 
             {/* player */}
@@ -513,6 +527,7 @@ export function AvaliacaoView({
               )}
               <Timeline
                 analise={call.analise_audio}
+                escuta={escuta}
                 tempo={tempo}
                 duracao={duracao}
                 marcas={marcas}
@@ -1047,8 +1062,10 @@ function Timeline({
   onMarca,
   titulo,
   analise,
+  escuta,
 }: {
   analise?: AnaliseAudio | null;
+  escuta?: Escuta;
   tempo: number;
   duracao: number;
   marcas: Marca[];
@@ -1085,7 +1102,7 @@ function Timeline({
       }}
       onPointerMove={(e) => e.buttons === 1 && seekPelo(e.clientX)}
     >
-      <Ondas analise={analise} />
+      <Ondas analise={analise} escuta={escuta} progresso={duracao > 0 ? tempo / duracao : 0} />
       {analise?.separado && <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-line" />}
       <div
         className="absolute inset-y-0 left-0 bg-brand/15"

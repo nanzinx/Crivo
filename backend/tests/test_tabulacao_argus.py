@@ -50,3 +50,17 @@ def test_sem_tabulacao_completa_pelo_relatorio_de_tabulacoes_e_avisa(client, mon
         assert t[996011].tabulacao_normalizada is not None, "entrou no modelo de tabulação"
     ev = client.get("/api/v1/saude").json()["eventos"]["argus_sync"]
     assert "sem tabulação" in ev["detalhe"] and "campoX" in ev["detalhe"], "a Saúde mostra os campos recebidos"
+
+
+def test_quem_desligou_vem_do_argus(monkeypatch):
+    from app.api.webhooks import achar_desligamento
+
+    assert achar_desligamento({"sinalizacaoSip": "Atendimento: BYE recebido."})[0] == "CLIENTE"
+    assert achar_desligamento({"desligadoPor": "OPERADOR"})[0] == "OPERADOR"
+    assert achar_desligamento({"motivoFinalizacao": "CANCEL / timeout"}) == ("OUTRO", "CANCEL / timeout")
+    assert achar_desligamento({"tabulacaoDesc": "X"}) == (None, None)
+    _sync(monkeypatch, [{"idLigacao": 996021, "nomeUsuario": "OP DESL", "tabulacao": "SEM INTERESSE",
+                         "descDesligamento": "BYE enviado"}], [])
+    with SessionLocal() as db:
+        c = db.scalars(select(Call).where(Call.id_ligacao == 996021)).one()
+        assert c.desligado_por == "OPERADOR" and c.desligamento_detalhe == "BYE enviado"

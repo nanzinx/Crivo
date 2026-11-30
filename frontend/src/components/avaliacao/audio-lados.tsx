@@ -12,7 +12,15 @@ export type Escuta = "ambos" | "operador" | "cliente";
 const COR = { operador: "var(--series-1)", cliente: "var(--series-3)", ambos: "var(--series-1)" } as const;
 
 /** Faixas de onda dentro da linha do tempo: operador em cima, cliente embaixo (ou uma só, se mono). */
-export function Ondas({ analise }: { analise?: AnaliseAudio | null }) {
+export function Ondas({
+  analise,
+  escuta = "ambos",
+  progresso = 0,
+}: {
+  analise?: AnaliseAudio | null;
+  escuta?: Escuta;
+  progresso?: number; // 0–1: o trecho já tocado fica mais forte
+}) {
   if (!analise || analise.erro) return null;
   const lados: [keyof typeof COR, LadoAudio | undefined][] = analise.separado
     ? [["operador", analise.operador], ["cliente", analise.cliente]]
@@ -21,10 +29,24 @@ export function Ondas({ analise }: { analise?: AnaliseAudio | null }) {
     <div className="pointer-events-none absolute inset-0 flex flex-col">
       {lados.map(([lado, l]) => (
         <div key={lado} className="relative min-h-0 flex-1">
-          {l && <Onda pontos={l.onda} cor={COR[lado]} />}
+          {l && (
+            <Onda
+              pontos={l.onda}
+              progresso={progresso}
+              // ouvindo um lado só: ele fica no azul da marca e o outro apagado
+              cor={escuta === "ambos" || lado === "ambos" ? COR[lado] : escuta === lado ? "rgb(var(--brand))" : "rgb(var(--ink-muted))"}
+              apagada={escuta !== "ambos" && lado !== "ambos" && escuta !== lado}
+            />
+          )}
           {analise.separado && (
-            <span className="absolute left-1.5 top-0.5 rounded bg-surface/80 px-1 text-[9px] font-semibold uppercase tracking-wide text-ink-muted">
+            <span
+              className={cn(
+                "absolute left-1.5 top-0.5 rounded px-1 text-[9px] font-semibold uppercase tracking-wide",
+                escuta === lado ? "bg-brand text-white" : "bg-surface/80 text-ink-muted",
+              )}
+            >
               {lado === "operador" ? "Operador" : "Cliente"}
+              {escuta === lado && " · ouvindo"}
             </span>
           )}
           {lado !== "operador" &&
@@ -43,14 +65,16 @@ export function Ondas({ analise }: { analise?: AnaliseAudio | null }) {
   );
 }
 
-function Onda({ pontos, cor }: { pontos: number[]; cor: string }) {
+function Onda({ pontos, cor, progresso, apagada }: { pontos: number[]; cor: string; progresso: number; apagada?: boolean }) {
   if (!pontos.length) return null;
   const n = pontos.length;
+  const tocado = Math.round(progresso * n);
   return (
     <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
       {pontos.map((v, i) => {
         const h = Math.max(2, v * 0.9);
-        return <rect key={i} x={i + 0.15} width={0.7} y={50 - h / 2} height={h} rx={0.3} fill={cor} opacity={0.55} />;
+        const op = apagada ? 0.18 : i < tocado ? 0.95 : 0.5;
+        return <rect key={i} x={i + 0.15} width={0.7} y={50 - h / 2} height={h} rx={0.3} fill={cor} opacity={op} />;
       })}
     </svg>
   );

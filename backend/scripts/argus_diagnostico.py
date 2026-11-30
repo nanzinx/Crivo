@@ -43,8 +43,12 @@ def main() -> None:
             if "ligacoesdetalhadas" in titulo and itens:
                 from app.api.webhooks import achar_tabulacao
 
+                from app.api.webhooks import achar_desligamento
+
                 ok = sum(1 for i in itens if achar_tabulacao(i))
                 print(f"    → tabulação reconhecida em {ok} de {len(itens)} ligações")
+                ok = sum(1 for i in itens if achar_desligamento(i)[0])
+                print(f"    → quem desligou reconhecido em {ok} de {len(itens)} ligações")
             if "entrada" in titulo.lower() and itens:
                 argus_operacao.tabela_ponto(itens, ontem.date())
                 print("    → o Crivo reconhece este formato")

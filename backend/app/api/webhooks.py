@@ -50,6 +50,24 @@ def achar_tabulacao(p: dict) -> str | None:
     return None
 
 
+def achar_desligamento(p: dict) -> tuple[str | None, str | None]:
+    """Quem desligou: pela sinalização SIP ("BYE recebido" = o cliente desligou; "BYE enviado" = o lado do
+    operador) ou por um campo que já diga CLIENTE/OPERADOR. Procura qualquer campo com "deslig", "sip",
+    "sinaliza" ou "finaliza" no nome."""
+    for k, v in p.items():
+        nk = _norm(k)
+        if not isinstance(v, str) or not v.strip() or not any(x in nk for x in ("deslig", "sip", "sinaliza", "finaliza")):
+            continue
+        t = v.strip()
+        up = t.upper()
+        if "BYE RECEBIDO" in up or up in ("CLIENTE", "DESTINO", "B") or "CLIENTE" in up:
+            return "CLIENTE", t
+        if "BYE ENVIADO" in up or up in ("OPERADOR", "ORIGEM", "A", "AGENTE", "ATENDENTE") or "OPERADOR" in up:
+            return "OPERADOR", t
+        return "OUTRO", t
+    return None, None
+
+
 def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | None:
     """Aceita payload de webhook (tipos 1/2) ou item de /report/ligacoesdetalhadas / listargravacoes."""
     norm = {_norm(k): v for k, v in p.items()}
@@ -69,6 +87,9 @@ def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | Non
     call.operador_id = g("codUsuarioIntegracao", "idUsuario") or call.operador_id
     call.operador_nome = g("nomeUsuario", "usuarioOperador") or call.operador_nome
     call.tabulacao_operador = achar_tabulacao(p) or call.tabulacao_operador
+    por, detalhe = achar_desligamento(p)
+    if por:
+        call.desligado_por, call.desligamento_detalhe = por, (detalhe or "")[:200] or call.desligamento_detalhe
     grupo = g(*GRUPO)
     if isinstance(grupo, str) and grupo.strip():
         call.grupo_origem = grupo.strip()
