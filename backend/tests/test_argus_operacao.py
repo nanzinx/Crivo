@@ -99,3 +99,41 @@ def test_ciclo_importa_hoje_e_ontem_fechado(monkeypatch):
     with SessionLocal() as db:
         argus_operacao.ciclo(db, datetime(2026, 12, 20, 9, 0))
     assert chamados == [date(2026, 12, 20), date(2026, 12, 19)]
+
+
+# --------------------------------------------------------------------------- formato real da API (visto em 30/11/2026)
+ENTRADAS_REAIS = [{"data": "2026-12-17T00:00:00.000-03:00", "grupoAtual": "TIME API C", "nomeUsuario": "BEATRIZ TORRES TAVARES",
+                   "dataHoraEntrada": "2026-12-17T08:02:11.000-03:00", "dataHoraSaida": "2026-12-17T17:30:00.000-03:00",
+                   "horaPrevistaEntrada": "08:00", "horaPrevistaSaida": "17:00", "tempoExtra": "", "tempoFalta": ""}]
+PAUSAS_REAIS = [  # pausa comum (pausDesc) e estado "ocupado" (pausDesc vazio, nome em ocupadoDesc); duração em tempoSegundos
+    {"grupoUsuarioDesc": "TIME API C", "nomeUsuario": "BEATRIZ TORRES TAVARES", "pausDesc": "", "ocupadoDesc": "NOVO LEAD",
+     "tipoPausaDesc": "", "dataHoraInicio": "2026-12-17T09:00:00.000-03:00", "dataHoraFim": "2026-12-17T09:05:00.000-03:00",
+     "tempoSegundos": 300},
+    {"grupoUsuarioDesc": "TIME API C", "nomeUsuario": "BEATRIZ TORRES TAVARES", "pausDesc": "Banheiro", "ocupadoDesc": "",
+     "tipoPausaDesc": "PAUSA IMPRODUTIVA", "dataHoraInicio": "2026-12-17T15:00:00.000-03:00",
+     "dataHoraFim": "2026-12-17T15:04:00.000-03:00", "tempoSegundos": 240},
+]
+
+
+def test_tabelas_no_formato_real_preservam_nomes_com_T():
+    ponto_ = argus_operacao.tabela_ponto(ENTRADAS_REAIS, date(2026, 12, 17))
+    assert ponto_[1] == ["2026-12-17", "TIME API C", "BEATRIZ TORRES TAVARES", "08:02:11", "17:30:00"]
+    pausas = argus_operacao.tabela_pausas(PAUSAS_REAIS)
+    assert pausas[1][2:] == ["BEATRIZ TORRES TAVARES", "NOVO LEAD", "2026-12-17 09:00:00", "2026-12-17 09:05:00", "00:05:00"]
+    assert pausas[2][3] == "Banheiro" and pausas[2][6] == "00:04:00"
+
+
+def test_operador_repetido_no_argus_nao_quebra_a_sincronizacao(client, monkeypatch):
+    repetidos = [  # o Argus tem contas diferentes com o mesmo nome (ex.: uma antiga, inativa)
+        {"idUsuario": 601, "nome": "CARLA API DUPLA", "ramal": "7101", "ativo": True,
+         "campanhas": [{"idCampanha": 12, "grupoUsuarioDesc": "EQUIPE NOVA"}]},
+        {"idUsuario": 401, "nome": "Carla Api Dupla", "ramal": "7001", "ativo": False,
+         "campanhas": [{"idCampanha": 12, "grupoUsuarioDesc": "EQUIPE VELHA"}]},
+    ]
+    monkeypatch.setattr(argus_client, "listar_usuarios", lambda **k: repetidos)
+    monkeypatch.setattr(argus_client, "campaign_ids", lambda: [12])
+    r = client.post("/api/v1/sync/operadores")
+    assert r.status_code == 200 and r.json()["operadores"] == 1
+    with SessionLocal() as db:
+        o = db.get(Operador, ponto.chave("CARLA API DUPLA"))
+        assert (o.ativo, o.ramal, o.grupo) == (True, "7101", "EQUIPE NOVA"), "a conta ativa prevalece"

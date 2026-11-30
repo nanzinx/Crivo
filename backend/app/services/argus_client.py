@@ -8,6 +8,9 @@ import httpx
 
 from ..config import settings
 
+# Os relatórios do Argus só aceitam periodoInicial/periodoFinal em ISO com "T" ("2026-11-30T08:00:00");
+# com espaço no lugar do "T" respondem 400 "Parametro(s) inválido(s)" (codStatus -7).
+_FMT_DATA = "%Y-%m-%dT%H:%M:%S"
 
 class ArgusError(RuntimeError):
     pass
@@ -50,8 +53,8 @@ def ligacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim: d
     if ultimos_minutos:
         body["ultimosMinutos"] = ultimos_minutos
     else:
-        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+        body["periodoInicial"] = inicio.strftime(_FMT_DATA)
+        body["periodoFinal"] = fim.strftime(_FMT_DATA)
     with _client() as c:
         while True:
             r = c.post("/report/ligacoesdetalhadas", json=body)
@@ -99,8 +102,8 @@ def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime 
     if ultimos_minutos:
         body["ultimosMinutos"] = ultimos_minutos
     else:
-        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+        body["periodoInicial"] = inicio.strftime(_FMT_DATA)
+        body["periodoFinal"] = fim.strftime(_FMT_DATA)
     body = {k: v for k, v in body.items() if v is not None}
     with _client() as c:
         while True:
