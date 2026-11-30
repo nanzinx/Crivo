@@ -27,23 +27,17 @@ const NAV = [
 ];
 
 export function Logo({ className }: { className?: string }) {
-  // Crivo = peneira: grade de furos que deixa passar só o que importa
+  // monograma da BenConsig (o mesmo do site benconsig.com)
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/benconsig-logo.png" alt="" aria-hidden className={cn("rounded-full object-contain", className)} />;
+}
+
+/** "BenCrivo": Ben em azul-marinho, Crivo no azul da marca. */
+export function Marca({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden>
-      <rect width="32" height="32" rx="9" fill="rgb(var(--ink))" />
-      {[0, 1, 2].map((r) =>
-        [0, 1, 2].map((c) => (
-          <circle
-            key={`${r}${c}`}
-            cx={9.5 + c * 6.5}
-            cy={9.5 + r * 6.5}
-            r={r === 2 && c === 1 ? 2.6 : 1.9}
-            fill={r === 2 && c === 1 ? "rgb(var(--brand))" : "rgb(var(--surface))"}
-            opacity={r === 2 && c === 1 ? 1 : 0.85 - r * 0.2}
-          />
-        )),
-      )}
-    </svg>
+    <span className={cn("font-bold tracking-tight", className)}>
+      Ben<span className="text-brand">Crivo</span>
+    </span>
   );
 }
 
@@ -205,11 +199,12 @@ function Chrome({ children }: { children: ReactNode }) {
     <div className="min-h-dvh">
       {/* Sidebar (desktop) */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface/80 px-3 py-4 backdrop-blur lg:flex">
+        <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />
         <Link href="/" className="mb-6 flex items-center gap-2.5 px-2">
           <Logo className="h-8 w-8" />
           <div className="leading-tight">
-            <div className="text-[15px] font-semibold tracking-tight">Crivo</div>
-            <div className="text-[11px] text-ink-muted">Auditoria de ligações</div>
+            <Marca className="block text-[16px]" />
+            <div className="text-[11px] text-ink-muted">Monitoria de qualidade · BenConsig</div>
           </div>
         </Link>
         <nav className="flex flex-col gap-0.5">
@@ -223,9 +218,11 @@ function Chrome({ children }: { children: ReactNode }) {
               )}
             >
               {isActive(href) && (
-                <motion.span layoutId="nav-active" className="absolute inset-0 rounded-xl bg-raised" transition={{ type: "spring", stiffness: 500, damping: 40 }} />
+                <motion.span layoutId="nav-active" className="absolute inset-0 rounded-xl bg-raised" transition={{ type: "spring", stiffness: 500, damping: 40 }}>
+                  <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-accent" />
+                </motion.span>
               )}
-              <Icon className="relative h-[18px] w-[18px]" />
+              <Icon className={cn("relative h-[18px] w-[18px]", isActive(href) && "text-brand")} />
               <span className="relative">{label}</span>
               {href === "/alertas" && abertos > 0 && (
                 <span
@@ -257,7 +254,7 @@ function Chrome({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/85 px-4 backdrop-blur lg:hidden">
         <Link href="/" className="flex items-center gap-2">
           <Logo className="h-7 w-7" />
-          <span className="font-semibold tracking-tight">Crivo</span>
+          <Marca />
         </Link>
         <div className="flex items-center gap-1">
           <LiveBadge />

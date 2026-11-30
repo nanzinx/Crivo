@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Download, Ear, PhoneCall, PhoneOff, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Ear, FileSpreadsheet, PhoneCall, PhoneOff, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense } from "react";
@@ -15,7 +15,7 @@ import { useFilters } from "@/components/filters/use-filters";
 import { Button, Card, Empty, Skeleton } from "@/components/ui/primitives";
 import { StatTile } from "@/components/ui/stat-tile";
 import { PainelOperacao } from "@/components/painel/painel-operacao";
-import { api, exportUrl } from "@/lib/api";
+import { api, exportXlsxUrl } from "@/lib/api";
 import { fmtInt, fmtPct } from "@/lib/utils";
 
 export default function Page() {
@@ -60,9 +60,9 @@ function Dashboard() {
             <RefreshCw className={summary.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
             <span className="hidden sm:inline">Atualiza a cada 30s</span>
           </Button>
-          <a href={exportUrl(f)} download>
+          <a href={exportXlsxUrl(f)} download title="Planilha com a identidade da BenConsig: resumo, gráficos, filtros e destaques">
             <Button variant="primary" size="sm">
-              <Download className="h-4 w-4" /> Exportar CSV
+              <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
             </Button>
           </a>
         </div>

@@ -1,10 +1,9 @@
 """Exporta gravações num .zip organizado em pastas: Equipe / Operador / Cliente / Tabulação.
 
-Feito para a monitoria baixar e mandar no BenHub. Junto vai `lista_gravacoes.csv`, com o caminho de cada
-arquivo no .zip e os dados da ligação (inclusive as que ficaram de fora por não ter gravação).
+Feito para a monitoria baixar e mandar no BenHub. Junto vai `lista_gravacoes.xlsx` (com a identidade da
+BenConsig), com o caminho de cada arquivo no .zip, os dados da ligação, as que ficaram de fora por não ter
+gravação e um link em cada linha que toca o áudio depois de extraído.
 """
-import csv
-import io
 import re
 import unicodedata
 import zipfile
@@ -35,13 +34,11 @@ def caminho(c: Call) -> str:
     ])
 
 
-def gerar(destino, calls: list[Call], avals: dict[int, Avaliacao]) -> dict:
+def gerar(destino, calls: list[Call], avals: dict[int, Avaliacao], autor: str | None = None) -> dict:
     """Escreve o .zip em `destino` (arquivo aberto em modo binário). Devolve quantas entraram e quantas não."""
-    incluidas, sem_audio = 0, 0
-    lista = io.StringIO()
-    w = csv.writer(lista, delimiter=";")
-    w.writerow(["Arquivo no zip", "ID Ligação", "Data/Hora", "Equipe", "Operador", "Cliente", "Telefone",
-                "Tabulação do operador", "Resultado (monitoria)", "Nota do script", "Gravação"])
+    from . import exportacoes
+
+    itens = []
     usados: set[str] = set()
     # MP3/WAV já são comprimidos o bastante: guarda sem recomprimir (mais rápido)
     with zipfile.ZipFile(destino, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
@@ -50,21 +47,14 @@ def gerar(destino, calls: list[Call], avals: dict[int, Avaliacao]) -> dict:
             arq = caminho(c)
             existe = bool(c.caminho_audio) and Path(c.caminho_audio).is_file()
             if existe:
-                n = 2
-                base = arq
+                n, base = 2, arq
                 while arq in usados:  # mesma ligação não se repete, mas por segurança
                     arq = base.replace(".", f"_{n}.", 1) if "." in base else f"{base}_{n}"
                     n += 1
                 usados.add(arq)
                 z.write(c.caminho_audio, arq)
-                incluidas += 1
-            else:
-                sem_audio += 1
-            w.writerow([arq if existe else "", c.id_ligacao or c.id,
-                        c.data_ligacao.strftime("%d/%m/%Y %H:%M:%S") if c.data_ligacao else "", c.grupo_origem or "",
-                        c.operador_nome or "", c.cliente_identificado or c.nome_esperado or "", c.telefone or "",
-                        c.tabulacao_operador or "", c.categoria or "",
-                        f"{a.nota:.1f}".replace(".", ",") if a and a.nota is not None else "",
-                        "incluída" if existe else "sem gravação no servidor"])
-        z.writestr("lista_gravacoes.csv", "﻿" + lista.getvalue())
-    return {"incluidas": incluidas, "sem_audio": sem_audio}
+            itens.append((c, a, arq, existe))
+        z.writestr("lista_gravacoes.xlsx", exportacoes.lista_gravacoes(itens, autor),
+                   compress_type=zipfile.ZIP_DEFLATED)
+    incluidas = sum(1 for *_, ok in itens if ok)
+    return {"incluidas": incluidas, "sem_audio": len(itens) - incluidas}

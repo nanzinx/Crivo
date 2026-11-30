@@ -1,4 +1,4 @@
-// Cliente da API do Crivo. O Next repassa /api/* para o backend (ver next.config.js).
+// Cliente da API do BenCrivo. O Next repassa /api/* para o backend (ver next.config.js).
 
 export type Filters = {
   data_inicio?: string;
@@ -614,4 +614,7 @@ export async function baixarGravacoesZip(f: Filters) {
 
 export const pontoExportUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar${qs(p)}`;
 export const operadorUrl = (nome: string) => `/operadores/${encodeURIComponent(nome)}`;
+export const exportXlsxUrl = (f: Filters) => `/api/v1/calls/export.xlsx${qs(f)}`;
+export const exportSupervisaoXlsxUrl = (f: SupervisaoFiltros) => `/api/v1/supervisao/exportar.xlsx${qs(f)}`;
+export const pontoExportXlsxUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar.xlsx${qs(p)}`;
 export const exportUrl = (f: Filters) => `/api/v1/calls/export${qs(f)}`;

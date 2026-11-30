@@ -7,3 +7,5 @@ mutagen==1.48.1
 python-multipart==0.0.33
 pytest==9.2.0
 psycopg[binary]==3.3.9
+openpyxl==3.1.5
+pillow==12.3.0

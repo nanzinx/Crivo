@@ -274,7 +274,7 @@ def avaliar(db: Session, t: datetime | None = None, notificar: bool = True) -> d
 
 def _mensagem(alertas: list[Alerta]) -> tuple[str, str, str]:
     crit = sum(a.nivel == "critico" for a in alertas)
-    assunto = f"Crivo: {len(alertas)} alerta(s)" + (f", {crit} crítico(s)" if crit else "")
+    assunto = f"BenCrivo: {len(alertas)} alerta(s)" + (f", {crit} crítico(s)" if crit else "")
     linhas, html = [], []
     for a in sorted(alertas, key=lambda x: x.nivel != "critico"):
         icone = "🔴" if a.nivel == "critico" else "🟠"

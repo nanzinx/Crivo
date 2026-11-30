@@ -83,7 +83,7 @@ async def lifespan(app: FastAPI):
         task.cancel()
 
 
-app = FastAPI(title="Crivo", description="Auditoria de ligações: tabulação do Argus × monitoria humana",
+app = FastAPI(title="BenCrivo", description="BenCrivo (BenConsig): monitoria de qualidade das ligações, tabulação do Argus × monitoria humana",
               version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["*"], allow_headers=["*"])
 protegido = [Depends(auth.exigir_login)]  # o webhook do Argus usa segredo próprio; /health fica aberto

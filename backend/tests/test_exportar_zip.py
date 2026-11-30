@@ -2,6 +2,8 @@
 import io
 import itertools
 import zipfile
+
+import openpyxl
 from datetime import datetime
 
 import pytest
@@ -50,8 +52,13 @@ def test_pastas_por_equipe_operador_cliente_e_tabulacao(client, tmp_path):
     assert f"EQUIPE ZIP/Op Zip/Maria Zip/CLIENTE NÃO TEM INTERESSE/2025-10-06_143005_lig{id_a}.mp3" in nomes
     assert any(n.startswith("EQUIPE ZIP/Op Zip/João Zip/MUDA CAIXA POSTAL/") for n in nomes), "sem / ? : no nome"
     assert z.read(nomes[0]).startswith(b"ID3fake")
-    lista = z.read("lista_gravacoes.csv").decode("utf-8-sig")
-    assert lista.count("\n") == 4 and "sem gravação no servidor" in lista
+    wb = openpyxl.load_workbook(io.BytesIO(z.read("lista_gravacoes.xlsx")))
+    assert wb.sheetnames[:2] == ["Resumo", "Gravações"]
+    ws = wb["Gravações"]
+    linhas = [r for r in ws.iter_rows(min_row=2, values_only=True) if r[2]]
+    assert len(linhas) == 3 and sum(1 for r in linhas if r[11] == "sem gravação no servidor") == 1
+    ouvir = [ws.cell(i, 1) for i in range(2, 5) if ws.cell(i, 1).value == "Ouvir"]
+    assert len(ouvir) == 2 and all(c.hyperlink.target.endswith(".mp3") for c in ouvir), "o link toca o áudio extraído"
     assert len([n for n in nomes if n.endswith(".mp3")]) == 2
 
 

@@ -1,4 +1,4 @@
-"""Modelo de tabulação: o que cada tabulação do Argus significa na taxonomia do Crivo.
+"""Modelo de tabulação: o que cada tabulação do Argus significa na taxonomia do BenCrivo.
 
 Fluxo:
 1. Toda tabulação que chega (webhook, polling, relatório da discadora) entra no catálogo com um

@@ -127,6 +127,6 @@ def ver_html(rel_id: int, db: Session = Depends(get_db)):
 
 @router.post("/notificacoes/teste")
 def teste():
-    return notificacoes.enviar("Crivo: teste de notificação",
+    return notificacoes.enviar("BenCrivo: teste de notificação",
                                "Se você recebeu esta mensagem, os alertas e o relatório diário vão chegar por aqui.",
                                "<p>Se você recebeu esta mensagem, os alertas e o relatório diário vão chegar por aqui.</p>")

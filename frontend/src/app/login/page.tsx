@@ -6,7 +6,7 @@ import { LogIn, ShieldCheck } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-context";
-import { Logo } from "@/components/shell/app-shell";
+import { Logo, Marca } from "@/components/shell/app-shell";
 import { Button } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 
@@ -69,13 +69,16 @@ function Login() {
     <div className="grid min-h-dvh place-items-center bg-plane px-4 py-10">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <Logo className="h-12 w-12" />
+          <Logo className="h-16 w-16" />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Crivo</h1>
-            <p className="text-sm text-ink-muted">Auditoria de ligações</p>
+            <h1 className="text-3xl">
+              <Marca />
+            </h1>
+            <p className="text-sm text-ink-muted">Monitoria de qualidade · BenConsig</p>
           </div>
         </div>
-        <form onSubmit={enviar} className="card space-y-4 p-6">
+        <form onSubmit={enviar} className="card relative space-y-4 overflow-hidden p-6 pt-7">
+          <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />
           {carregando ? (
             <div className="h-40 animate-pulse rounded-xl bg-raised" />
           ) : (

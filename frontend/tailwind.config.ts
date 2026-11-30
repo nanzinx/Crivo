@@ -14,18 +14,19 @@ export default {
         ink: { DEFAULT: v("ink"), 2: v("ink-2"), muted: v("ink-muted") },
         line: v("line"),
         brand: { DEFAULT: v("brand"), soft: v("brand-soft"), ink: v("brand-ink") },
+        accent: { DEFAULT: v("accent"), ink: v("accent-ink") },
         good: v("good"),
         warn: v("warn"),
         serious: v("serious"),
         critical: v("critical"),
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+        sans: ['"Plus Jakarta Sans Variable"', "Plus Jakarta Sans", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
         mono: ["var(--font-geist-mono)", "ui-monospace", "monospace"],
       },
       borderRadius: { xl: "14px", "2xl": "18px" },
       boxShadow: {
-        card: "0 1px 0 rgb(var(--ink) / 0.03), 0 1px 3px rgb(var(--ink) / 0.06)",
+        card: "0 1px 0 rgb(var(--brand-ink) / 0.04), 0 6px 20px -8px rgb(var(--brand-ink) / 0.12)",
         pop: "0 12px 40px -8px rgb(0 0 0 / 0.35)",
       },
       keyframes: {

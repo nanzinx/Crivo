@@ -237,7 +237,7 @@ class SchemaMigracao(Base):
 
 
 class Tabulacao(Base):
-    """Modelo de tabulação: o que cada tabulação do Argus significa na taxonomia do Crivo.
+    """Modelo de tabulação: o que cada tabulação do Argus significa na taxonomia do BenCrivo.
 
     Toda tabulação nova que aparece entra aqui com um significado SUGERIDO (pelo texto). A equipe
     confirma ou corrige na tela "Modelo de tabulação"; a divergência passa a usar a regra confirmada.

@@ -1,13 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Clock, Coffee, Download, FileUp, Settings2, Timer, UserCheck } from "lucide-react";
+import { AlertTriangle, Clock, Coffee, FileSpreadsheet, FileUp, Settings2, Timer, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import Link from "next/link";
-import { api, operadorUrl, pontoExportUrl, type PontoConfig, type PontoImportado, type PontoLinha } from "@/lib/api";
+import { api, operadorUrl, pontoExportUrl, pontoExportXlsxUrl, type PontoConfig, type PontoImportado, type PontoLinha } from "@/lib/api";
 import { cn, fmtDateTime, fmtDay, fmtInt } from "@/lib/utils";
 
 type Aba = "completo" | "entrada" | "config";
@@ -106,11 +106,18 @@ export default function PontoPage() {
               </Select>
             )}
             {data && (
-              <a href={pontoExportUrl({ data, modo, grupo: grupo || undefined })} className="ml-auto">
-                <Button variant="outline" size="sm">
-                  <Download className="h-3.5 w-3.5" /> Exportar CSV
-                </Button>
-              </a>
+              <div className="ml-auto flex gap-2">
+                <a href={pontoExportUrl({ data, modo, grupo: grupo || undefined })} title="CSV simples">
+                  <Button variant="ghost" size="sm">
+                    CSV
+                  </Button>
+                </a>
+                <a href={pontoExportXlsxUrl({ data, modo, grupo: grupo || undefined })} title="Planilha como a do controle de ponto, com resumo e por equipe">
+                  <Button variant="primary" size="sm">
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> Exportar Excel
+                  </Button>
+                </a>
+              </div>
             )}
           </div>
 

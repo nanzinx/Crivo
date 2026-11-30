@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { AlertTriangle, Ear, ChevronLeft, ChevronRight, Download, FileArchive, ListMusic, PhoneIncoming, PhoneOutgoing } from "lucide-react";
+import { AlertTriangle, Ear, ChevronLeft, ChevronRight, FileArchive, FileSpreadsheet, ListMusic, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { CallDrawer, PlayButton } from "@/components/calls/call-drawer";
@@ -11,7 +11,7 @@ import { useFilters } from "@/components/filters/use-filters";
 import { Button, Card, CategoryBadge, Empty, GravidadePill, NaoLigarPill, Pill, Skeleton } from "@/components/ui/primitives";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
-import { api, baixarGravacoesZip, exportUrl, type Call } from "@/lib/api";
+import { api, baixarGravacoesZip, exportUrl, exportXlsxUrl, type Call } from "@/lib/api";
 import { DESLIG_LABEL, STATUS_LABEL, cn, fmtDateTime, fmtDur, fmtInt, maskPhone } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
@@ -103,9 +103,14 @@ function Ligacoes() {
               <FileArchive className="h-4 w-4" /> Baixar gravações (.zip)
             </Button>
           )}
-          <a href={exportUrl(f)} download>
+          <a href={exportUrl(f)} download title="CSV simples, para outros sistemas">
+            <Button variant="ghost" size="sm">
+              CSV
+            </Button>
+          </a>
+          <a href={exportXlsxUrl(f)} download title="Planilha com a identidade da BenConsig: resumo, gráficos, filtros e destaques">
             <Button variant="primary" size="sm">
-              <Download className="h-4 w-4" /> Exportar CSV
+              <FileSpreadsheet className="h-4 w-4" /> Exportar Excel
             </Button>
           </a>
         </div>

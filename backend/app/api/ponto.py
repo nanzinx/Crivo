@@ -4,14 +4,14 @@ import io
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Parametro, PontoGrupo, PontoImportacao, PontoJornada, PontoPausaConfig, agora
-from ..services import ponto
+from ..services import exportacoes, planilha, ponto
 from .auth import escopo_equipe, exigir_papel
 
 router = APIRouter(prefix="/api/v1/ponto", tags=["ponto"])
@@ -92,6 +92,18 @@ def exportar(data: date, modo: str = "completo", grupo: str | None = None, db: S
     nome = f"ponto_{data.isoformat()}{'' if completo else '_entradas'}.csv"
     return StreamingResponse(iter(["﻿" + out.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@router.get("/exportar.xlsx")
+def exportar_xlsx(request: Request, data: date, modo: str = "completo", grupo: str | None = None,
+                  db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+    """Relatório do ponto em Excel com a identidade da BenConsig (como a planilha, com resumo e por equipe)."""
+    linhas, completo = _relatorio(db, data, modo, grupo, grupos)
+    u = getattr(request.state, "usuario", None)
+    dados = exportacoes.ponto_dia(linhas, data, completo, grupo, u.nome if u else None)
+    nome = planilha.nome_arquivo("ponto" if completo else "ponto_entradas", data)
+    return Response(dados, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 # --------------------------------------------------------------------------- configuração

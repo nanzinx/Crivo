@@ -1,13 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertOctagon, ArrowRight, CheckCircle2, ClipboardList, Download, Eye, Gauge, Users } from "lucide-react";
+import { AlertOctagon, ArrowRight, CheckCircle2, ClipboardList, Eye, FileSpreadsheet, Gauge, Users } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { notaTone } from "@/components/avaliacao/calculo";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
-import { api, exportSupervisaoUrl, operadorUrl, type SupervisaoFiltros } from "@/lib/api";
+import { api, exportSupervisaoUrl, exportSupervisaoXlsxUrl, operadorUrl, type SupervisaoFiltros } from "@/lib/api";
 import { cn, fmtDateTime, fmtDay, fmtInt, isoDate } from "@/lib/utils";
 
 const PERIODOS = [
@@ -61,11 +61,18 @@ export default function SupervisaoPage() {
           </p>
           <h1 className="text-2xl font-semibold tracking-tight">Supervisão</h1>
         </div>
-        <a href={exportSupervisaoUrl(filtros)} className="inline-flex">
-          <Button variant="outline" size="sm">
-            <Download className="h-3.5 w-3.5" /> Exportar CSV
-          </Button>
-        </a>
+        <div className="flex gap-2">
+          <a href={exportSupervisaoUrl(filtros)} className="inline-flex" title="CSV simples">
+            <Button variant="ghost" size="sm">
+              CSV
+            </Button>
+          </a>
+          <a href={exportSupervisaoXlsxUrl(filtros)} className="inline-flex" title="Planilha com resumo, gráficos e destaques">
+            <Button variant="primary" size="sm">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Exportar Excel
+            </Button>
+          </a>
+        </div>
       </header>
 
       <div className="flex flex-wrap gap-2">

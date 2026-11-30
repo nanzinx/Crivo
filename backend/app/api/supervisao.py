@@ -4,14 +4,14 @@ import io
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Avaliacao, AvaliacaoCiencia, Call, Operador, Usuario, agora
-from ..services import equipes, supervisao
+from ..services import equipes, exportacoes, planilha, supervisao
 from .auth import escopo_equipe, exigir_admin, exigir_papel
 
 router = APIRouter(prefix="/api/v1", tags=["supervisao"])
@@ -69,6 +69,22 @@ def exportar(data_inicio: date | None = None, data_fim: date | None = None, grup
                     ci.em.strftime("%d/%m/%Y %H:%M") if ci else "", (ci.devolutiva or "") if ci else ""])
     return StreamingResponse(iter(["﻿" + out.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": 'attachment; filename="crivo_avaliacoes.csv"'})
+
+
+@router.get("/supervisao/exportar.xlsx")
+def exportar_xlsx(request: Request, data_inicio: date | None = None, data_fim: date | None = None,
+                  grupo: str | None = None, operador: str | None = None, db: Session = Depends(get_db),
+                  grupos=Depends(escopo_equipe)):
+    """Avaliações em Excel com a identidade da BenConsig (resumo, por operador, trechos, semanas)."""
+    stmt = supervisao.consulta(grupos, data_inicio, data_fim, grupo, operador)
+    rows = db.execute(stmt.order_by(Call.data_ligacao.desc()).limit(50000)).all()
+    cien = supervisao.ciencias(db, [a.id for a, _ in rows])
+    u = getattr(request.state, "usuario", None)
+    dados = exportacoes.avaliacoes(rows, cien, supervisao.resumo(db, stmt),
+                                   {"data_inicio": data_inicio, "data_fim": data_fim, "grupo": grupo, "operador": operador},
+                                   u.nome if u else None)
+    return Response(dados, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{planilha.nome_arquivo("avaliacoes")}"'})
 
 
 class CienciaIn(BaseModel):

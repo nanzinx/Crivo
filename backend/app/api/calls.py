@@ -16,13 +16,14 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models import Avaliacao, Call, Tabulacao, agora
-from ..services import avaliacoes, exportar_zip, tabulacoes
+from ..services import avaliacoes, exportacoes, exportar_zip, planilha, tabulacoes
 from ..taxonomy import CATEGORIES, label_cat, label_sub, valid
 from ..services import equipes
 from .auth import escopo_equipe, exigir_papel
 
 router = APIRouter(prefix="/api/v1", tags=["calls"])
 log = logging.getLogger("calls")
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def apply_filters(
@@ -282,6 +283,18 @@ def _detalhe(db: Session, c: Call) -> dict:
     return out
 
 
+@router.get("/calls/export.xlsx")
+def export_calls_xlsx(request: Request, f: Filtros = Depends(), db: Session = Depends(get_db)):
+    """Ligações filtradas em Excel com a identidade da BenConsig (resumo, gráficos, filtros e destaques)."""
+    rows = db.scalars(f(select(Call)).order_by(Call.data_ligacao.desc()).limit(EXPORT_LIMITE + 1)).all()
+    truncado = len(rows) > EXPORT_LIMITE
+    rows = rows[:EXPORT_LIMITE]
+    u = getattr(request.state, "usuario", None)
+    dados = exportacoes.ligacoes(rows, _avaliacoes_de(db, rows), f.kw, summary(f=f, db=db), u.nome if u else None, truncado)
+    return Response(dados, media_type=XLSX, headers={
+        "Content-Disposition": f'attachment; filename="{planilha.nome_arquivo("ligacoes")}"'})
+
+
 @router.get("/calls/gravacoes.zip")
 def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
                      _u=Depends(exigir_papel("monitora", "admin", "supervisor",
@@ -304,11 +317,11 @@ def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None =
     tmp = tempfile.NamedTemporaryFile(prefix="crivo_", suffix=".zip", delete=False)
     try:
         with tmp:
-            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls))
+            u = getattr(request.state, "usuario", None)
+            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls), u.nome if u else None)
     except Exception:
         os.unlink(tmp.name)
         raise
-    u = getattr(request.state, "usuario", None)
     log.info("zip de gravações: %s incluídas, %s sem áudio, por %s", r["incluidas"], r["sem_audio"],
              u.email if u else "acesso local")
     nome = f"gravacoes_{agora().strftime('%Y-%m-%d_%H%M')}.zip"

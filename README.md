@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="frontend/public/icon.svg" width="76" alt="Logo do Crivo" />
+<img src="frontend/public/benconsig-logo.png" width="84" alt="Logo da BenConsig" />
 
-# Crivo
+# BenCrivo
 
-**Monitoria de qualidade das ligações: o que o operador tabulou × o que a monitora ouviu na gravação.**
+**Monitoria de qualidade das ligações da BenConsig: o que o operador tabulou × o que a monitora ouviu na gravação.**
 
 Cruza os dados da discadora **Argus** com a avaliação da **monitoria de qualidade** sobre cada gravação para dar<br/>
 uma visão clara do panorama das ligações, medir a qualidade da tabulação e acompanhar a operação.
@@ -16,7 +16,7 @@ uma visão clara do panorama das ligações, medir a qualidade da tabulação e 
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white" />
   <img alt="CI" src="https://github.com/nanzinx/crivo/actions/workflows/ci.yml/badge.svg" />
-  <img alt="Testes" src="https://img.shields.io/badge/testes-160%20passando-0ca30c" />
+  <img alt="Testes" src="https://img.shields.io/badge/testes-165%20passando-0ca30c" />
 </p>
 
 <a href="#-começando">Começando</a> ·
@@ -30,15 +30,15 @@ uma visão clara do panorama das ligações, medir a qualidade da tabulação e 
 
 <br/><br/>
 
-<img src="docs/img/visao-geral.png" alt="Visão geral do Crivo" width="100%" />
+<img src="docs/img/visao-geral.png" alt="Visão geral do BenCrivo" width="100%" />
 
-<sub>Telas com <b>dados fictícios</b> gerados por <code>scripts/seed_demo.py</code>.</sub>
+<sub>Telas com <b>dados fictícios</b> gerados por <code>scripts/seed_demo.py</code>. Identidade visual da <b>BenConsig</b> (azul <code>#0756a8</code>, azul-escuro <code>#063f7c</code>, amarelo <code>#ffd32a</code>, fonte Plus Jakarta Sans).</sub>
 
 </div>
 
 ---
 
-## ✨ O que o Crivo entrega
+## ✨ O que o BenCrivo entrega
 
 <table>
 <tr>
@@ -128,6 +128,11 @@ No fim do expediente, um resumo do dia: divergência por gravidade, operadores, 
 </table>
 
 <div align="center">
+<img src="docs/img/monitoria-avaliacao.png" alt="Avaliação do script pela monitora" width="100%" />
+<br/><br/>
+<img src="docs/img/supervisao.png" alt="Supervisão" width="49%" />
+<img src="docs/img/ponto.png" alt="Controle de ponto" width="49%" />
+<br/><br/>
 <img src="docs/img/modelo-tabulacao.png" alt="Modelo de tabulação" width="100%" />
 <br/><br/>
 <img src="docs/img/alertas.png" alt="Alertas e relatórios" width="100%" />
@@ -179,7 +184,7 @@ flowchart LR
 1. **Ingestão.** A ligação chega pelo webhook de tabulação do Argus (tempo real). O polling a cada 5 min cobre webhooks perdidos, o backfill recupera períodos e a importação local lê o acervo de gravações.
 2. **Gravação.** O áudio é baixado do Argus. Se o download falhar, a ligação fica com **erro** e pode ser baixada de novo pela tela.
 3. **Avaliação.** A ligação entra na fila da monitoria (*Aguardando avaliação*). A monitora ouve e registra o resultado na [taxonomia oficial](#-taxonomia), marca se o cliente pediu para não ligar, ou indica que a ligação **não é avaliável** (áudio cortado, sem som...).
-4. **Cruzamento.** O relatório detalhado da discadora traz operador, tronco, sinalização SIP e tabulação. O Crivo compara a tabulação do operador com o resultado da monitoria usando o [modelo de tabulação](#%EF%B8%8F-modelo-de-tabulação): **coerente** ou **divergente** (com gravidade). Ligações ainda não avaliadas não contam.
+4. **Cruzamento.** O relatório detalhado da discadora traz operador, tronco, sinalização SIP e tabulação. O BenCrivo compara a tabulação do operador com o resultado da monitoria usando o [modelo de tabulação](#%EF%B8%8F-modelo-de-tabulação): **coerente** ou **divergente** (com gravidade). Ligações ainda não avaliadas não contam.
 5. **Identidade.** Se alguém nega ser o titular mas o mesmo telefone e nome já se confirmaram antes, a ligação vira *"É o cliente (identificou-se em outras ligações)"*.
 6. **Monitoramento.** Cada etapa registra sucesso ou falha. O painel de saúde transforma isso em alertas.
 
@@ -211,7 +216,7 @@ docker compose up -d --build
 
 ### Publicar na internet (HTTPS) e ligar o Argus
 
-O webhook do Argus precisa alcançar o Crivo por HTTPS. No servidor (Linux com Docker), com um domínio apontando para ele:
+O webhook do Argus precisa alcançar o BenCrivo por HTTPS. No servidor (Linux com Docker), com um domínio apontando para ele:
 
 ```bash
 ./scripts/preparar_servidor.sh crivo.suaempresa.com.br
@@ -425,6 +430,22 @@ O **Script de vendas** fica numa página própria, para consulta. O administrado
 
 O resultado vira o resultado oficial da ligação e entra na comparação com a tabulação do operador na hora.
 
+### Exportar em Excel
+
+As listas que a monitoria manda no BenHub saem em **Excel (.xlsx)** com a identidade da BenConsig. São quatro: ligações, avaliações (Supervisão), controle de ponto e a lista que vai dentro do .zip. Cada planilha tem:
+
+- **Aba Resumo:** logo, título, quem gerou e quando, filtros usados, indicadores em cartões e gráfico, tudo pronto para imprimir em uma página.
+- **Abas de dados:**
+  - cabeçalho no azul da marca e filtro em cada coluna;
+  - cabeçalho e primeira coluna fixos e linhas intercaladas;
+  - linha de total e média que acompanha o filtro;
+  - colunas com hora, data e duração de verdade, que dá para somar e ordenar.
+- **Destaques automáticos:** atraso e falha crítica em vermelho; almoço acima de 1h e "sem ciência" em amarelo; escala de cor na nota do script.
+- **Links:** "Abrir no BenCrivo" em cada linha, quando `PAINEL_URL` estiver configurado. No .zip, "Ouvir" toca a gravação depois de extrair.
+- **Abas extras:** por resultado, por operador, por equipe, trechos do script mais errados e nota por semana.
+
+O CSV continua disponível, para outros sistemas.
+
 ### Baixar as gravações (.zip)
 
 Em **Ligações**, o botão **Baixar gravações (.zip)** junta as gravações da lista filtrada num único arquivo, pronto para mandar no BenHub. As pastas seguem esta ordem:
@@ -434,7 +455,7 @@ Equipe/Operador/Cliente/Tabulação/2026-11-20_170917_lig900000073.mp3
 ```
 
 - Use os filtros da tela para escolher o que vai no arquivo: período, operador, resultado, só avaliadas etc.
-- Junto vai `lista_gravacoes.csv`, com o caminho de cada arquivo e os dados da ligação. As ligações sem gravação no servidor aparecem nela marcadas.
+- Junto vai `lista_gravacoes.xlsx` (com a identidade da BenConsig). Ela traz os dados de cada ligação e um link **Ouvir** que toca a gravação depois de extrair o .zip. As ligações sem gravação no servidor aparecem marcadas.
 - Limite de `ZIP_MAX_GRAVACOES` (1000) gravações por arquivo. Acima disso, filtre um período menor.
 - Monitora, administrador e supervisor (só a própria equipe) podem baixar. O perfil só leitura, não.
 
@@ -461,7 +482,7 @@ Ao abrir uma avaliação, o supervisor ouve os trechos marcados, lê as observa�
 | Erro | Falha no download; use *Baixar áudio de novo* |
 
 > [!NOTE]
-> **Versão anterior, com IA.** Ao atualizar um banco antigo, o Crivo migra sozinho: o que uma pessoa já tinha revisado vira avaliação, e o que só a IA tinha decidido volta para a fila. Os dados de IA (transcrições, custos) ficam ocultos no banco; para apagá-los de vez, faça um backup e rode `python -m scripts.limpar_dados_ia --sim` em `backend/`.
+> **Versão anterior, com IA.** Ao atualizar um banco antigo, o BenCrivo migra sozinho: o que uma pessoa já tinha revisado vira avaliação, e o que só a IA tinha decidido volta para a fila. Os dados de IA (transcrições, custos) ficam ocultos no banco; para apagá-los de vez, faça um backup e rode `python -m scripts.limpar_dados_ia --sim` em `backend/`.
 
 ---
 
@@ -480,7 +501,7 @@ Clicar num operador (na Supervisão, no Ponto ou nos atrasados) abre a **página
 
 ## 🕘 Controle de ponto
 
-Substitui a planilha *Controle de Ponto - Argus*. Na tela **Controle de ponto**, a monitoria arrasta os CSVs exportados do Argus (entrada/saída e pausas, de um ou mais dias). O Crivo reconhece cada arquivo sozinho e, se o dia já tiver sido importado, substitui.
+Substitui a planilha *Controle de Ponto - Argus*. Na tela **Controle de ponto**, a monitoria arrasta os CSVs exportados do Argus (entrada/saída e pausas, de um ou mais dias). O BenCrivo reconhece cada arquivo sozinho e, se o dia já tiver sido importado, substitui.
 
 | Aba | Mostra |
 |---|---|
@@ -495,7 +516,7 @@ As regras são as mesmas das macros da planilha, e um teste de paridade compara 
 - **TMP e QTP:** TMP é o tempo total nas pausas que contam e QTP é a quantidade delas. Só entram pausas de quem está no ponto e que começaram no dia.
 - **Grupos e pausas novos:** entram sozinhos na configuração. URA PORT e SEM SUPERVISOR entram fora do relatório.
 
-**Equipe dos operadores.** O ponto traz o *Grupo Atual* de cada operador. A cada importação, o Crivo atualiza a equipe de cada operador e preenche a equipe das ligações sem equipe, inclusive as que chegam depois pelo Argus. Com isso, a pasta de equipe do .zip e a visão do supervisor funcionam sem subir o relatório da discadora.
+**Equipe dos operadores.** O ponto traz o *Grupo Atual* de cada operador. A cada importação, o BenCrivo atualiza a equipe de cada operador e preenche a equipe das ligações sem equipe, inclusive as que chegam depois pelo Argus. Com isso, a pasta de equipe do .zip e a visão do supervisor funcionam sem subir o relatório da discadora.
 
 O supervisor vê só as equipes dele. Importar e configurar: monitora e administrador.
 
@@ -543,6 +564,7 @@ Use o botão **Testar** da tela para conferir o envio.
 | `GET` | `/api/v1/calls` | Lista paginada (filtros abaixo + `page`, `page_size`) |
 | `GET` | `/api/v1/calls/{id}` | Detalhe com a avaliação da monitoria |
 | `GET` | `/api/v1/calls/{id}/audio` | Áudio da gravação |
+| `GET` | `/api/v1/calls/export.xlsx` | Ligações em Excel com a identidade da BenConsig (resumo, gráficos, filtros, destaques) |
 | `GET` | `/api/v1/calls/export` | CSV pronto para Excel (`;` + BOM) |
 | `GET` | `/api/v1/calls/gravacoes.zip` | Gravações filtradas (ou `ids=`) num .zip: Equipe / Operador / Cliente / Tabulação |
 | `GET` | `/api/v1/analytics/summary` | KPIs, categorias, matriz de contraste, ranking, distribuições |
@@ -572,11 +594,11 @@ Use o botão **Testar** da tela para conferir o envio.
 | `GET` | `/api/v1/scripts/ativo` · `/api/v1/scripts/versoes` | Script em uso e versões |
 | `POST` / `PUT` | `/api/v1/scripts/versoes` · `/{id}` · `/{id}/publicar` | Nova versão, edição do rascunho e publicação (admin) |
 | `GET` / `PUT` | `/api/v1/parametros` | Meta diária de avaliações (admin edita) |
-| `GET` | `/api/v1/supervisao/resumo` · `/avaliacoes` · `/exportar` | Levantamento, lista e CSV das avaliações (só as equipes do supervisor) |
+| `GET` | `/api/v1/supervisao/resumo` · `/avaliacoes` · `/exportar` · `/exportar.xlsx` | Levantamento, lista e CSV das avaliações (só as equipes do supervisor) |
 | `POST` | `/api/v1/avaliacoes/{id}/ciencia` | Supervisor registra a ciência e a devolutiva |
 | `GET` / `PUT` | `/api/v1/equipes` · `/api/v1/usuarios/{id}/grupos` | Equipes conhecidas e vínculo dos supervisores (admin) |
 | `POST` | `/api/v1/ponto/importar` | CSVs do Argus (entrada/saída e pausas); reconhece o tipo e a data sozinho |
-| `GET` | `/api/v1/ponto/relatorio?data=&modo=completo\|entrada` · `/exportar` | Relatório do dia (e CSV) |
+| `GET` | `/api/v1/ponto/relatorio?data=&modo=completo\|entrada` · `/exportar` · `/exportar.xlsx` | Relatório do dia (e CSV) |
 | `GET` / `PUT` | `/api/v1/ponto/config` | Grupos, pausas, nome do almoço e texto para ignorar |
 | `GET` | `/api/v1/operadores/{nome}/resumo?dias=30` | Página do operador: ligações, monitoria e ponto |
 | `GET` | `/api/v1/painel` | Resumo de monitoria e ponto da Visão geral |
@@ -671,6 +693,9 @@ cd frontend && npm run lint && npm run build
   - Login com perfis, bloqueio por tentativas e gestão de usuários.
   - PostgreSQL testado (suíte inteira) e `docker compose` com banco, backend e frontend.
   - CI no GitHub Actions.
+- [x] **Identidade BenConsig.**
+  - Renomeado para BenCrivo, com as cores, a fonte e a logo da BenConsig (claro e escuro).
+  - Exportações em Excel com a marca: resumo, gráficos, filtros, destaques e links.
 - [ ] **Próximos.**
   - Política de retenção de áudio (LGPD).
   - Alembic, quando houver a primeira mudança de banco que não seja só "adicionar coluna" (hoje as colunas novas são criadas sozinhas, em SQLite e PostgreSQL).

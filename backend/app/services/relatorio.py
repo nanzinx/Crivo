@@ -113,7 +113,7 @@ def _dia(d: str) -> str:
 
 
 def assunto(rel: Relatorio) -> str:
-    return f"Crivo: relatório de {_dia(rel.dados['data'])}"
+    return f"BenCrivo: relatório de {_dia(rel.dados['data'])}"
 
 
 def texto(d: dict) -> str:
@@ -157,8 +157,8 @@ def html(rel: Relatorio) -> str:
     """Versão para e-mail (estilos inline; clientes de e-mail ignoram CSS externo)."""
     d = rel.dados
     div = d["divergencias"]
-    td = 'style="padding:6px 10px;border-bottom:1px solid #e1e0d9"'
-    num = 'style="padding:6px 10px;border-bottom:1px solid #e1e0d9;text-align:right"'
+    td = 'style="padding:6px 10px;border-bottom:1px solid #d4e3f3"'
+    num = 'style="padding:6px 10px;border-bottom:1px solid #d4e3f3;text-align:right"'
     kpis = [("Ligações", _br(d["total"])), ("Avaliadas", _br(d["qualificadas"])),
             ("Não avaliadas", _br(d.get("nao_avaliadas", 0))), ("Divergência", f"{_br(div['taxa'], 1)}%"),
             ("Mudas", f"{_br(d['mudas_pct'], 1)}%"), ("Não ligar", _br(d["nao_ligar"]))]
@@ -169,21 +169,22 @@ def html(rel: Relatorio) -> str:
     alertas = "".join(f"<li>{'🔴' if a['nivel'] == 'critico' else '🟠'} <b>{escape(a['titulo'])}</b><br>{escape(a['mensagem'])}</li>"
                       for a in d["alertas_abertos"])
     g = div["por_gravidade"]
-    return f"""<!doctype html><html><body style="margin:0;background:#f9f9f7;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#0b0b0b">
+    return f"""<!doctype html><html><body style="margin:0;background:#f4f8fc;font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;color:#12365d">
 <div style="max-width:640px;margin:0 auto;padding:24px">
-<h1 style="font-size:20px;margin:0 0 4px">Crivo · relatório de {_dia(d['data'])}</h1>
-<p style="color:#52514e;margin:0 0 16px">Tabulação do operador × resultado da monitoria</p>
-<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #e1e0d9;border-radius:12px"><tr>
-{''.join(f'<td style="padding:12px;text-align:center"><div style="font-size:12px;color:#52514e">{k}</div><div style="font-size:20px;font-weight:600">{v}</div></td>' for k, v in kpis)}
+<div style="background:#063f7c;border-radius:14px 14px 0 0;padding:16px 20px;color:#fff;font-weight:700;font-size:15px">Ben<span style="color:#ffd32a">Crivo</span> <span style="font-weight:400;opacity:.8">· BenConsig</span></div><div style="height:4px;background:#ffd32a;margin-bottom:16px"></div>
+<h1 style="font-size:20px;margin:0 0 4px;color:#063f7c">Relatório de {_dia(d['data'])}</h1>
+<p style="color:#55728f;margin:0 0 16px">Tabulação do operador × resultado da monitoria</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d4e3f3;border-radius:12px"><tr>
+{''.join(f'<td style="padding:12px;text-align:center"><div style="font-size:12px;color:#55728f">{k}</div><div style="font-size:20px;font-weight:600">{v}</div></td>' for k, v in kpis)}
 </tr></table>
-<p style="margin:16px 0 4px;color:#52514e">Divergências por gravidade: <b>{g.get('alta', 0)} alta</b> · {g.get('media', 0)} média · {g.get('baixa', 0)} baixa</p>
+<p style="margin:16px 0 4px;color:#55728f">Divergências por gravidade: <b>{g.get('alta', 0)} alta</b> · {g.get('media', 0)} média · {g.get('baixa', 0)} baixa</p>
 <h2 style="font-size:15px;margin:20px 0 6px">Operadores com mais divergências</h2>
 <table style="width:100%;border-collapse:collapse;background:#fff"><tr><th {td} align="left">Operador</th><th {num}>Divergentes</th><th {num}>Taxa</th><th {num}>Altas</th></tr>{ops or f'<tr><td {td} colspan="4">Nenhum</td></tr>'}</table>
 <h2 style="font-size:15px;margin:20px 0 6px">Resultado das ligações avaliadas</h2>
 <table style="width:100%;border-collapse:collapse;background:#fff"><tr><th {td} align="left">Categoria</th><th {num}>Ligações</th><th {num}>%</th></tr>{cats}</table>
 {f'<h2 style="font-size:15px;margin:20px 0 6px">Alertas abertos</h2><ul>{alertas}</ul>' if alertas else ''}
 {_html_monitoria_ponto(d, td, num)}
-<p style="color:#52514e;font-size:13px;margin-top:20px">Aguardando avaliação: {_br(d.get('aguardando_avaliacao', d.get('fila_revisao', 0)))} · avaliadas no dia: {_br(d.get('avaliadas_no_dia', d.get('revisadas_no_dia', 0)))}</p>
+<p style="color:#55728f;font-size:13px;margin-top:20px">Aguardando avaliação: {_br(d.get('aguardando_avaliacao', d.get('fila_revisao', 0)))} · avaliadas no dia: {_br(d.get('avaliadas_no_dia', d.get('revisadas_no_dia', 0)))}</p>
 </div></body></html>"""
 
 
