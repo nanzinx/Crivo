@@ -884,7 +884,7 @@ export function AvaliacaoView({
 
       {/* ------------------------------------------------ barra de ações (portal: o wrapper animado da página tem transform) */}
       <NoBody>
-        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur lg:bottom-0 lg:left-60">
+        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t border-line bg-surface/95 px-4 py-2.5 backdrop-blur lg:bottom-0 lg:left-[var(--lateral,15rem)]">
           <AnimatePresence>
             {motivo && (
               <motion.div

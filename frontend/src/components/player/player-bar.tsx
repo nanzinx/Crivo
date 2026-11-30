@@ -21,7 +21,7 @@ export function PlayerBar() {
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 120, opacity: 0 }}
           transition={{ type: "spring", stiffness: 380, damping: 34 }}
-          className="fixed inset-x-2 bottom-[68px] z-40 sm:inset-x-4 lg:bottom-4 lg:left-[calc(15rem+1rem)]"
+          className="fixed inset-x-2 bottom-[68px] z-40 sm:inset-x-4 lg:bottom-4 lg:left-[calc(var(--lateral,15rem)+1rem)]"
           role="region"
           aria-label="Player de gravação"
         >

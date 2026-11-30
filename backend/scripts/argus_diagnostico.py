@@ -23,6 +23,12 @@ def main() -> None:
         ("Campanhas (/cmd/listarcampanhas)", lambda: argus_client.listar_campanhas()),
         ("Grupos (/cmd/listargrupos)", lambda: argus_client.listar_grupos()),
         ("Operadores (/cmd/listarusuarios)", lambda: argus_client.listar_usuarios()),
+        ("Ligações da última hora (/report/ligacoesdetalhadas)",
+         lambda: list(argus_client.ligacoes_detalhadas(argus_client.campaign_ids()[0], ultimos_minutos=60))
+         if argus_client.campaign_ids() else []),
+        ("Tabulações da última hora (/report/tabulacoesdetalhadas)",
+         lambda: list(argus_client.tabulacoes_detalhadas(argus_client.campaign_ids()[0], ultimos_minutos=60))
+         if argus_client.campaign_ids() else []),
         ("Entrada/saída de ontem (/report/entradasaida)",
          lambda: list(argus_client.entradas_saidas(ontem, hoje - timedelta(seconds=1)))),
         ("Pausas de ontem (/report/pausasdetalhadas)",
@@ -34,6 +40,11 @@ def main() -> None:
             print(f"OK  {titulo}: {len(itens)} registro(s)\n{_formato(itens)}")
             if "campanhas" in titulo.lower():
                 print("    ids: " + ", ".join(f"{c.get('idCampanha')} ({c.get('campanhaDesc')})" for c in itens))
+            if "ligacoesdetalhadas" in titulo and itens:
+                from app.api.webhooks import achar_tabulacao
+
+                ok = sum(1 for i in itens if achar_tabulacao(i))
+                print(f"    → tabulação reconhecida em {ok} de {len(itens)} ligações")
             if "entrada" in titulo.lower() and itens:
                 argus_operacao.tabela_ponto(itens, ontem.date())
                 print("    → o Crivo reconhece este formato")

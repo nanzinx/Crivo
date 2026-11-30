@@ -25,9 +25,35 @@ def _dt(v) -> datetime | None:
     return None
 
 
+def _norm(k: str) -> str:
+    return "".join(ch for ch in k.lower() if ch.isalnum())
+
+
+TABULACAO = ("tabulacaoDesc", "tabulado", "tabulacao", "descTabulacao", "descricaoTabulacao", "tabulacaoDescricao",
+             "nomeTabulacao", "tabulacaoOperador", "dsTabulacao")
+GRUPO = ("grupoOrigem", "grupoUsuarioDesc", "grupoOperacional", "grupoAtual", "grupoDesc", "grupo")
+
+
+def achar_tabulacao(p: dict) -> str | None:
+    """Descrição da tabulação: pelos nomes conhecidos ou, se o Argus mandar outro, por qualquer campo de texto
+    com "tabula" no nome (que não seja código/id/data)."""
+    norm = {_norm(k): v for k, v in p.items()}
+    for k in TABULACAO:
+        v = norm.get(_norm(k))
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    for k, v in p.items():
+        nk = _norm(k)
+        if "tabula" in nk and not any(x in nk for x in ("id", "cod", "data", "dt", "hora", "tipo")) \
+                and isinstance(v, str) and v.strip() and not v.strip().isdigit():
+            return v.strip()
+    return None
+
+
 def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | None:
     """Aceita payload de webhook (tipos 1/2) ou item de /report/ligacoesdetalhadas / listargravacoes."""
-    g = lambda *ks: next((p[k] for k in ks if p.get(k) not in (None, "")), None)  # noqa: E731
+    norm = {_norm(k): v for k, v in p.items()}
+    g = lambda *ks: next((norm[_norm(k)] for k in ks if norm.get(_norm(k)) not in (None, "")), None)  # noqa: E731
     id_lig = g("idLigacao")
     if not id_lig:
         return None
@@ -42,7 +68,10 @@ def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | Non
     call.nome_esperado = g("nomeCliente") or call.nome_esperado
     call.operador_id = g("codUsuarioIntegracao", "idUsuario") or call.operador_id
     call.operador_nome = g("nomeUsuario", "usuarioOperador") or call.operador_nome
-    call.tabulacao_operador = g("tabulacaoDesc", "tabulado") or call.tabulacao_operador
+    call.tabulacao_operador = achar_tabulacao(p) or call.tabulacao_operador
+    grupo = g(*GRUPO)
+    if isinstance(grupo, str) and grupo.strip():
+        call.grupo_origem = grupo.strip()
     if not call.grupo_origem:  # o Argus não manda a equipe: vem do cadastro de operadores (API ou ponto)
         call.grupo_origem = (argus_operacao.equipe_por_ramal(db, call.operador_id)
                              or ponto.equipe_do_operador(db, call.operador_nome))

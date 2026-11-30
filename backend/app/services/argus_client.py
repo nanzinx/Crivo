@@ -116,6 +116,28 @@ def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime 
             body["ultimoId"] = j["idProxPagina"]
 
 
+def tabulacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim: datetime | None = None,
+                          ultimos_minutos: int | None = None):
+    """POST /report/tabulacoesdetalhadas (máx. 31 dias): a tabulação que cada operador fez, por lead."""
+    body: dict = {"idCampanha": id_campanha}
+    if ultimos_minutos:
+        body["ultimosMinutos"] = ultimos_minutos
+    else:
+        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
+        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+    with _client() as c:
+        while True:
+            r = c.post("/report/tabulacoesdetalhadas", json=body)
+            r.raise_for_status()
+            j = r.json()
+            if j.get("codStatus", 1) < 1:
+                raise ArgusError(j.get("descStatus") or "falha em /report/tabulacoesdetalhadas")
+            yield from j.get("tabulacoes") or j.get(" tabulacoes") or []
+            if j.get("endOfTable", True) or not j.get("idProxPagina"):
+                break
+            body["ultimoId"] = j["idProxPagina"]
+
+
 def entradas_saidas(inicio: datetime | None = None, fim: datetime | None = None, ultimos_minutos: int | None = None,
                     id_campanha: int | None = None):
     """POST /report/entradasaida (máx. 30 dias por consulta)."""
