@@ -221,5 +221,8 @@ def preparar_call(db: Session, call: Call, baixar_de_novo: bool = False) -> Call
         call.erro = None
         if call.status in (avaliacoes.PENDENTE, avaliacoes.ERRO, None):
             call.status = avaliacoes.PENDENTE_AVALIACAO
+        from . import analise_audio  # fala por lado, bip de caixa postal: sugestão para a monitora
+
+        analise_audio.analisar_ligacao(db, call, forcar=baixar_de_novo)
     db.commit()
     return call

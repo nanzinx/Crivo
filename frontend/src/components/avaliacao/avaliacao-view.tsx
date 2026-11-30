@@ -36,6 +36,7 @@ import { Button, Card, CategoryBadge, Pill } from "@/components/ui/primitives";
 import {
   api,
   audioUrl,
+  type AnaliseAudio,
   type AvaliacaoCompleta,
   type Call,
   type Ciencia,
@@ -55,6 +56,7 @@ import {
   fmtDateTime,
   fmtDur,
 } from "@/lib/utils";
+import { AnalisePainel, Ondas, useEscuta } from "./audio-lados";
 import { ESTADOS, MARCA_COR, calcular, notaTone, secaoAplica } from "./calculo";
 
 const DESFECHOS: { v: Desfecho; label: string; dica: string }[] = [
@@ -259,9 +261,11 @@ export function AvaliacaoView({
     if (audio.current && temAudio) audio.current.currentTime = t;
     setTempo(t);
   };
+  const { escuta, setEscuta, retomar } = useEscuta(audio, call.analise_audio?.canal_operador ?? 0);
   const alternar = () => {
     const a = audio.current;
     if (!a || !temAudio) return;
+    retomar();
     if (a.paused)
       a.play().catch((e) =>
         toast.error(`Não foi possível tocar: ${e.message}`),
@@ -508,6 +512,7 @@ export function AvaliacaoView({
                 </p>
               )}
               <Timeline
+                analise={call.analise_audio}
                 tempo={tempo}
                 duracao={duracao}
                 marcas={marcas}
@@ -580,6 +585,18 @@ export function AvaliacaoView({
                 </div>
               </div>
             </div>
+
+            <AnalisePainel
+              call={call}
+              escuta={escuta}
+              setEscuta={setEscuta}
+              leitura={leitura}
+              onUsarSugestao={(categoria) => {
+                setCampos((c) => ({ ...c, categoria, subcategoria: null, desfecho: c.desfecho ?? "sem_conversa" }));
+                mudou();
+                toast("Sugestão aplicada: confira o resultado antes de finalizar");
+              }}
+            />
 
             {/* marcar agora */}
             {!leitura && (
@@ -1029,7 +1046,9 @@ function Timeline({
   onSeek,
   onMarca,
   titulo,
+  analise,
 }: {
+  analise?: AnaliseAudio | null;
   tempo: number;
   duracao: number;
   marcas: Marca[];
@@ -1056,15 +1075,20 @@ function Timeline({
       aria-valuemax={Math.round(duracao)}
       aria-valuenow={Math.round(tempo)}
       aria-valuetext={fmtClock(tempo)}
-      className="relative h-10 cursor-pointer touch-none select-none rounded-xl bg-raised"
+      className={cn(
+        "relative cursor-pointer touch-none select-none overflow-hidden rounded-xl bg-raised",
+        analise?.separado ? "h-20" : analise?.ambos ? "h-12" : "h-10",
+      )}
       onPointerDown={(e) => {
         (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
         seekPelo(e.clientX);
       }}
       onPointerMove={(e) => e.buttons === 1 && seekPelo(e.clientX)}
     >
+      <Ondas analise={analise} />
+      {analise?.separado && <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-line" />}
       <div
-        className="absolute inset-y-0 left-0 rounded-xl bg-brand/15"
+        className="absolute inset-y-0 left-0 bg-brand/15"
         style={{ width: `${pct(tempo)}%` }}
       />
       <div

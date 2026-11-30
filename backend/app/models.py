@@ -60,6 +60,8 @@ class Call(Base):
     conflito_identidade: Mapped[bool] = mapped_column(Boolean, default=False)
     ligacao_referencia_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id"))
     erro: Mapped[str | None] = mapped_column(Text)
+    # análise local do áudio (sem IA): fala por lado, bip de caixa postal, sugestão para a monitora
+    analise_audio: Mapped[dict | None] = mapped_column(JSON)
 
     # Colunas da versão anterior, com IA (confiança, motor, resumo, transcrição, custo...), continuam
     # no banco antigo, mas saíram do código: ver database.migrar_dados e scripts/limpar_dados_ia.py.

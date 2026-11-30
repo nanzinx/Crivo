@@ -16,7 +16,7 @@ uma visão clara do panorama das ligações, medir a qualidade da tabulação e 
   <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind-3-06B6D4?logo=tailwindcss&logoColor=white" />
   <img alt="CI" src="https://github.com/nanzinx/crivo/actions/workflows/ci.yml/badge.svg" />
-  <img alt="Testes" src="https://img.shields.io/badge/testes-165%20passando-0ca30c" />
+  <img alt="Testes" src="https://img.shields.io/badge/testes-177%20passando-0ca30c" />
 </p>
 
 <a href="#-começando">Começando</a> ·
@@ -309,6 +309,8 @@ Tudo fica no arquivo **`.env` na raiz** do repositório (modelo em [`.env.exampl
 | `DATABASE_URL` | SQLite ou `postgresql+psycopg://…` | `sqlite:///./data/crivo.db` |
 | `RECORDINGS_DIR` | Pasta com as gravações locais | `./data/gravacoes` |
 | `ZIP_MAX_GRAVACOES` | Máximo de gravações num .zip exportado | `1000` |
+| `ARGUS_AUDIO_CHANNELS` | `1` mono · `2` estéreo · `3` estéreo com operador e cliente separados | `3` |
+| `ARGUS_CANAL_OPERADOR` | No estéreo separado, canal do operador (`0` esquerdo, `1` direito) | `0` |
 | `ARGUS_PONTO_AUTOMATICO` / `ARGUS_PONTO_MINUTOS` | Operadores e ponto pela API do Argus, e de quanto em quanto tempo | `true` / `30` |
 | `CRIVO_DOMINIO` | Domínio público do HTTPS automático (`--profile https`) | — |
 | `CRUZAR_CSV` | Relatório detalhado da discadora | `./data/cruzar_dados.csv` |
@@ -425,6 +427,22 @@ Na **Monitoria** (fila de avaliação, com a meta do dia), *Avaliar* abre a tela
 - **Rascunho salvo sozinho e trava.** Só uma monitora avalia a ligação por vez. A trava vence em 15 minutos sem atividade.
 - **Reabrir.** Pede o motivo e guarda no histórico como a avaliação estava antes.
 - **Atalhos:** `espaço` toca/pausa, `←`/`→` 5 s, `j`/`k` muda de item, `1`–`4` marca o item, `m` cria um marcador.
+
+### Análise do áudio: o cliente estava na linha?
+
+O BenCrivo baixa a gravação em **estéreo com as pontas separadas**, operador num canal e cliente no outro (`ARGUS_AUDIO_CHANNELS=3`). A análise acontece no próprio servidor, sem IA e sem custo, logo depois do download. Gravações antigas são analisadas ao abrir a avaliação. Para cada lado, a análise mede:
+
+- **fala:** quanto tempo e quando começou;
+- **som de linha:** ruído de ambiente (alguém na linha, mesmo calado) ou zero digital (ninguém do outro lado);
+- **bip de caixa postal:** tom puro de 600 Hz a 2,5 kHz. O tom de chamada (425 Hz) não conta.
+
+Na tela de avaliação:
+- **Duas faixas de onda:** operador e cliente, com o bip marcado em amarelo.
+- **Seletor de escuta:** *Os dois*, *Só operador* ou *Só cliente*, este com o volume reforçado para pegar voz baixa.
+- **Sugestão:** *muda total*, *cliente na linha mas calado*, *nenhum som do lado do cliente*, *caixa postal (bip aos X s)*, *conversa* ou *só o cliente falou*. O botão "Usar sugestão" só preenche os campos; quem decide é a monitora.
+- **Aviso de tabulação contraditória:** por exemplo, "tabulou muda, mas o cliente falou 8 s" ou "tabulou conversa, mas o cliente não falou". O mesmo aviso aparece no detalhe da ligação.
+
+Qual canal é o operador depende da configuração do Argus: confira em 2 ou 3 ligações e ajuste `ARGUS_CANAL_OPERADOR` (0 = esquerdo, 1 = direito). Gravações em mono continuam funcionando, só que sem separar os lados.
 
 O **Script de vendas** fica numa página própria, para consulta. O administrador cria uma nova versão, edita blocos, itens, pesos, itens críticos e o valor da divergência, e publica. A avaliação guarda a versão com que foi feita, então mudar o script não altera as notas antigas.
 
@@ -563,6 +581,7 @@ Use o botão **Testar** da tela para conferir o envio.
 |---|---|---|
 | `GET` | `/api/v1/calls` | Lista paginada (filtros abaixo + `page`, `page_size`) |
 | `GET` | `/api/v1/calls/{id}` | Detalhe com a avaliação da monitoria |
+| `POST` | `/api/v1/calls/{id}/analise-audio?refazer=` | Analisa o áudio (fala por lado, bip) e devolve a ligação com a sugestão |
 | `GET` | `/api/v1/calls/{id}/audio` | Áudio da gravação |
 | `GET` | `/api/v1/calls/export.xlsx` | Ligações em Excel com a identidade da BenConsig (resumo, gráficos, filtros, destaques) |
 | `GET` | `/api/v1/calls/export` | CSV pronto para Excel (`;` + BOM) |
@@ -696,6 +715,8 @@ cd frontend && npm run lint && npm run build
 - [x] **Identidade BenConsig.**
   - Renomeado para BenCrivo, com as cores, a fonte e a logo da BenConsig (claro e escuro).
   - Exportações em Excel com a marca: resumo, gráficos, filtros, destaques e links.
+- [x] **Análise do áudio por lado.**
+  - Estéreo separado, fala por lado, linha aberta × zero digital, bip de caixa postal, sugestão e aviso de tabulação contraditória.
 - [ ] **Próximos.**
   - Política de retenção de áudio (LGPD).
   - Alembic, quando houver a primeira mudança de banco que não seja só "adicionar coluna" (hoje as colunas novas são criadas sozinhas, em SQLite e PostgreSQL).

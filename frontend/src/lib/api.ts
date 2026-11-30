@@ -204,6 +204,27 @@ export type Painel = {
 };
 export type Fila = { total: number; page: number; page_size: number; itens: FilaItem[]; meta: { diaria: number; feitas_hoje: number } };
 
+export type LadoAudio = {
+  fala_s: number;
+  primeira_fala_s: number | null;
+  ruido_db: number | null;
+  pico_db: number | null;
+  linha_aberta: boolean;
+  bips_s: number[];
+  onda: number[];
+};
+export type AnaliseAudio = {
+  versao: number;
+  duracao_s?: number;
+  separado?: boolean;
+  canal_operador?: number;
+  operador?: LadoAudio;
+  cliente?: LadoAudio;
+  ambos?: LadoAudio;
+  sugestao?: { codigo: string; categoria: string | null; texto: string };
+  erro?: string;
+};
+
 export type Call = {
   id: number;
   id_ligacao?: number | null;
@@ -247,6 +268,8 @@ export type Call = {
   // só no detalhe
   avaliacao?: Avaliacao | null;
   nome_arquivo?: string | null;
+  analise_audio?: AnaliseAudio | null;
+  alerta_audio?: string | null;
   ligacao_referencia?: Call;
 };
 
@@ -554,6 +577,7 @@ export const api = {
     enviarJson<PontoConfig>("/api/v1/ponto/config", "PUT", c),
   operador: (nome: string, dias = 30) => get<OperadorResumo>(`/api/v1/operadores/${encodeURIComponent(nome)}/resumo`, { dias }),
   painel: () => get<Painel>("/api/v1/painel"),
+  analisarAudio: (id: number, refazer = false) => post<Call>(`/api/v1/calls/${id}/analise-audio`, { refazer }),
   sincronizarOperadores: () => post<{ operadores: number; inativos: number; ligacoes_com_equipe: number }>("/api/v1/sync/operadores"),
   pontoDoArgus: (data: string) =>
     post<{ data: string; ponto: { linhas: number; erro: string | null }; pausas?: { linhas: number; erro: string | null } }>("/api/v1/sync/ponto", { data }),

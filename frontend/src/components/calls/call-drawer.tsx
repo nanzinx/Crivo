@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowRight,
+  AudioLines,
   ChevronDown,
   ClipboardCheck,
   Copy,
@@ -218,6 +219,25 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
                   divergência do operador.
                 </span>
               </p>
+            )}
+
+            {(c.alerta_audio || c.analise_audio?.sugestao) && (
+              <div className="-mt-2 space-y-1.5">
+                {c.alerta_audio && (
+                  <p className="flex items-start gap-2 rounded-xl bg-warn/15 p-3 text-xs text-ink">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
+                    <span>{c.alerta_audio}</span>
+                  </p>
+                )}
+                {c.analise_audio?.sugestao && (
+                  <p className="flex items-start gap-2 rounded-xl bg-raised p-3 text-xs text-ink-2">
+                    <AudioLines className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand" />
+                    <span>
+                      <b className="font-semibold text-ink">Análise do áudio (sugestão):</b> {c.analise_audio.sugestao.texto}
+                    </span>
+                  </p>
+                )}
+              </div>
             )}
 
             <ResultadoPanel c={c} />

@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     argus_token: str = ""
     argus_campaign_ids: str = ""  # ex.: "12,15" (usado no polling/backfill)
     argus_audio_format: str = "MP3"
-    argus_audio_channels: int = 1  # 1 mono | 2 estéreo | 3 estéreo separando pontas A/B
+    argus_audio_channels: int = 3  # 1 mono | 2 estéreo | 3 estéreo separando as pontas A/B (operador × cliente)
+    argus_canal_operador: int = 0  # no estéreo separado, qual canal é o operador: 0 = esquerdo, 1 = direito
     argus_webhook_secret: str = ""
     argus_poll_minutos: int = 5  # intervalo do polling de fallback
 

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models import Avaliacao, Call, Tabulacao, agora
-from ..services import avaliacoes, exportacoes, exportar_zip, planilha, tabulacoes
+from ..services import analise_audio, avaliacoes, exportacoes, exportar_zip, planilha, tabulacoes
 from ..taxonomy import CATEGORIES, label_cat, label_sub, valid
 from ..services import equipes
 from .auth import escopo_equipe, exigir_papel
@@ -160,7 +160,10 @@ def serialize(c: Call, full: bool = False, confirmadas: set[int] | None = None,
         "erro": c.erro,
     }
     if full:
-        d.update(avaliacao=avaliacoes.serializar(a), nome_arquivo=c.nome_arquivo)
+        an = c.analise_audio
+        d.update(avaliacao=avaliacoes.serializar(a), nome_arquivo=c.nome_arquivo,
+                 analise_audio=an, alerta_audio=analise_audio.alerta_tabulacao(an, c.tabulacao_normalizada)
+                 if an and not an.get("erro") else None)
     return d
 
 
@@ -375,6 +378,17 @@ def registrar_resultado(call_id: int, r: ResultadoIn, request: Request, db: Sess
         raise HTTPException(409, f"{a.trava_nome or 'Outra monitora'} está avaliando esta ligação agora.")
     avaliacoes.registrar_resultado(db, c, r.categoria, r.subcategoria, r.pediu_nao_ligar, r.nao_avaliavel, r.motivo,
                                    usuario=getattr(request.state, "usuario", None))
+    db.commit()
+    return _detalhe(db, c)
+
+
+@router.post("/calls/{call_id}/analise-audio")
+def analisar_audio(call_id: int, refazer: bool = False, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+    """Analisa o áudio agora (fala por lado, bip, sugestão). Guarda na ligação; `refazer` ignora o que já existe."""
+    c = call_visivel(db, call_id, grupos)
+    if not c.caminho_audio or not Path(c.caminho_audio).is_file():
+        raise HTTPException(404, "Gravação indisponível")
+    analise_audio.analisar_ligacao(db, c, forcar=refazer)
     db.commit()
     return _detalhe(db, c)
 
