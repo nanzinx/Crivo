@@ -1,5 +1,5 @@
 # Sobe o BenCrivo em modo desenvolvimento no Windows: backend em :8000 e painel em :3000.
-#   powershell -ExecutionPolicy Bypass -File scripts\dev.ps1           -> instala o que faltar e sobe pelo pm2
+#   powershell -ExecutionPolicy Bypass -File scripts\dev.ps1           -> instala o que faltar, compila o painel e sobe pelo pm2
 #   powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Demo     -> idem, com 600 ligações fictícias
 #   powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Parar    -> para tudo
 # Precisa: Python 3.11+ e Node.js 20+ instalados (python e npm no PATH).
@@ -28,8 +28,12 @@ if ($Demo) {
   Pop-Location
 }
 
-$env:BENCRIVO_DEV = "1"
-pm2 start ecosystem.config.js --env dev
+# No Windows o painel roda em modo produção sob o pm2 ("next dev" fica fechando e reabrindo janelas):
+# compila o painel e sobe. Depois de atualizar o código (git pull), rode este script de novo.
+Write-Host "-> compilando o painel (1 a 2 minutos)"
+Push-Location frontend; npm run build; Pop-Location
+pm2 delete bencrivo-api bencrivo-web 2>$null | Out-Null
+pm2 start ecosystem.config.js
 pm2 status
 Write-Host ""
 Write-Host "Painel: http://localhost:3000   API: http://localhost:8000/docs"

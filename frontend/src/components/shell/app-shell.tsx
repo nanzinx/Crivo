@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { KeyRound, LogOut, Users } from "lucide-react";
+import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
 import { Activity, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListChecks, ListMusic, Moon, Sun, MonitorSmartphone } from "lucide-react";
 import Link from "next/link";
@@ -85,19 +85,23 @@ function ThemeToggle({ compact }: { compact?: boolean }) {
   );
 }
 
-function LiveBadge() {
+function LiveBadge({ compacto }: { compacto?: boolean }) {
   const { data } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 30_000 });
   const criticos = data?.alertas.filter((a) => a.nivel === "critico").length ?? 0;
   const atencao = data?.alertas.filter((a) => a.nivel === "atencao").length ?? 0;
   const tone = !data ? "bg-ink-muted" : criticos ? "bg-critical" : atencao ? "bg-warn" : "bg-good";
   const label = !data ? "Conectando…" : criticos ? `${criticos} crítico(s)` : atencao ? `${atencao} alerta(s)` : "Tudo certo";
   return (
-    <Link href="/saude" className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs text-ink-2 hover:bg-raised">
+    <Link
+      href="/saude"
+      title={label}
+      className={cn("flex items-center gap-2 rounded-xl py-1.5 text-xs text-ink-2 hover:bg-raised", compacto ? "justify-center px-0" : "px-2")}
+    >
       <span className="relative flex h-2.5 w-2.5">
         <span className={cn("absolute inline-flex h-full w-full animate-pulse-ring rounded-full", tone)} />
         <span className={cn("relative inline-flex h-2.5 w-2.5 rounded-full", tone)} />
       </span>
-      {label}
+      {!compacto && label}
     </Link>
   );
 }
@@ -124,7 +128,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return <Chrome>{children}</Chrome>;
 }
 
-function UserMenu({ compacto }: { compacto?: boolean }) {
+function UserMenu({ compacto, lateral }: { compacto?: boolean; lateral?: boolean }) {
   const { usuario, estado, admin, sair } = useAuth();
   const [aberto, setAberto] = useState(false);
   const nome = usuario?.nome ?? "Acesso local";
@@ -155,7 +159,7 @@ function UserMenu({ compacto }: { compacto?: boolean }) {
               exit={{ opacity: 0 }}
               className={cn(
                 "card absolute z-50 w-56 p-1.5 text-sm shadow-pop",
-                compacto ? "right-0 top-11" : "bottom-12 left-0",
+                lateral ? "bottom-0 left-12" : compacto ? "right-0 top-11" : "bottom-12 left-0",
               )}
               onClick={() => setAberto(false)}
             >
@@ -194,26 +198,66 @@ function Chrome({ children }: { children: ReactNode }) {
   const abertos = al?.abertos.length ?? 0;
   const criticos = al?.abertos.some((a) => a.nivel === "critico") ?? false;
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const [recolhido, setRecolhido] = useState(false);
+  useEffect(() => {
+    try {
+      setRecolhido(localStorage.getItem("bencrivo.menu") === "recolhido");
+    } catch {
+      /* navegação privada: começa aberto */
+    }
+  }, []);
+  useEffect(() => {
+    // a largura do menu é usada pelo conteúdo, pelo player e pela barra da avaliação
+    document.documentElement.style.setProperty("--lateral", recolhido ? "4.5rem" : "15rem");
+  }, [recolhido]);
+  const alternarMenu = () =>
+    setRecolhido((r) => {
+      try {
+        localStorage.setItem("bencrivo.menu", r ? "aberto" : "recolhido");
+      } catch {
+        /* sem armazenamento: só não lembra */
+      }
+      return !r;
+    });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (e.key === "[" && !e.ctrlKey && !e.metaKey && !e.altKey) alternarMenu();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   return (
     <div className="min-h-dvh">
       {/* Sidebar (desktop) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface/80 px-3 py-4 backdrop-blur lg:flex">
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-line bg-surface/80 py-4 backdrop-blur transition-[width] duration-200 lg:flex",
+          recolhido ? "w-[4.5rem] px-2" : "w-60 px-3",
+        )}
+      >
         <span className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />
-        <Link href="/" className="mb-6 flex items-center gap-2.5 px-2">
-          <Logo className="h-8 w-8" />
-          <div className="leading-tight">
-            <Marca className="block text-[16px]" />
-            <div className="text-[11px] text-ink-muted">Monitoria de qualidade · BenConsig</div>
-          </div>
+        <Link href="/" className={cn("mb-6 flex items-center gap-2.5", recolhido ? "justify-center" : "px-2")} title="BenCrivo">
+          <Logo className="h-8 w-8 shrink-0" />
+          {!recolhido && (
+            <div className="min-w-0 leading-tight">
+              <Marca className="block text-[16px]" />
+              <div className="truncate text-[11px] text-ink-muted">Monitoria de qualidade · BenConsig</div>
+            </div>
+          )}
         </Link>
         <nav className="flex flex-col gap-0.5">
           {NAV.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
+              title={recolhido ? label : undefined}
+              aria-label={recolhido ? label : undefined}
               className={cn(
-                "relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-ink-2 transition hover:text-ink",
+                "relative flex items-center gap-3 rounded-xl py-2 text-sm font-medium text-ink-2 transition hover:text-ink",
+                recolhido ? "justify-center px-0" : "px-3",
                 isActive(href) && "text-ink",
               )}
             >
@@ -223,11 +267,12 @@ function Chrome({ children }: { children: ReactNode }) {
                 </motion.span>
               )}
               <Icon className={cn("relative h-[18px] w-[18px]", isActive(href) && "text-brand")} />
-              <span className="relative">{label}</span>
+              {!recolhido && <span className="relative">{label}</span>}
               {href === "/alertas" && abertos > 0 && (
                 <span
                   className={cn(
-                    "relative ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold",
+                    "grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold",
+                    recolhido ? "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9px]" : "relative ml-auto",
                     criticos ? "bg-critical text-white" : "bg-warn text-[#0b0b0b]",
                   )}
                   title={`${abertos} alerta(s) aberto(s)`}
@@ -236,7 +281,13 @@ function Chrome({ children }: { children: ReactNode }) {
                 </span>
               )}
               {href === "/tabulacoes" && pendentes > 0 && (
-                <span className="relative ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-warn px-1.5 text-[10px] font-bold text-[#0b0b0b]" title={`${pendentes} tabulação(ões) para confirmar`}>
+                <span
+                  className={cn(
+                    "grid h-5 min-w-5 place-items-center rounded-full bg-warn px-1.5 text-[10px] font-bold text-[#0b0b0b]",
+                    recolhido ? "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9px]" : "relative ml-auto",
+                  )}
+                  title={`${pendentes} tabulação(ões) para confirmar`}
+                >
                   {pendentes}
                 </span>
               )}
@@ -244,9 +295,22 @@ function Chrome({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <div className="mt-auto space-y-3">
-          <UserMenu />
-          <LiveBadge />
-          <ThemeToggle />
+          <button
+            onClick={alternarMenu}
+            title={recolhido ? "Expandir o menu ( [ )" : "Recolher o menu ( [ )"}
+            aria-label={recolhido ? "Expandir o menu" : "Recolher o menu"}
+            aria-expanded={!recolhido}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-xl py-1.5 text-xs text-ink-muted transition hover:bg-raised hover:text-ink",
+              recolhido ? "justify-center px-0" : "px-2",
+            )}
+          >
+            {recolhido ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            {!recolhido && "Recolher menu"}
+          </button>
+          <UserMenu compacto={recolhido} lateral={recolhido} />
+          <LiveBadge compacto={recolhido} />
+          <ThemeToggle compact={recolhido} />
         </div>
       </aside>
 
@@ -263,7 +327,7 @@ function Chrome({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className={cn("lg:pl-60", current ? "pb-40 lg:pb-28" : "pb-24 lg:pb-10")}>
+      <main className={cn("transition-[padding] duration-200 lg:pl-[var(--lateral,15rem)]", current ? "pb-40 lg:pb-28" : "pb-24 lg:pb-10")}>
         <AnimatePresence mode="wait">
           <motion.div
             key={pathname}

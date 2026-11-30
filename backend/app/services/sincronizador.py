@@ -33,23 +33,83 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
 
     janelas = [(None, None)] if ultimos_minutos else _janelas(data_inicio, data_fim)
     novos = enfileirados = 0
+    campos: set[str] = set()
+    sem_tab: list[int] = []
+    completadas = 0
     try:
         with SessionLocal() as db:
             for camp in ids:
+                faltando: list = []
                 for a, b in janelas:
                     for item in argus_client.ligacoes_detalhadas(camp, a, b, ultimos_minutos):
                         item.setdefault("idCampanha", camp)
+                        campos.update(item.keys())
                         call = upsert_from_argus(db, item)
                         if call:
                             novos += 1
                             enfileirados += worker.enqueue(call.id)
+                            if not call.tabulacao_operador:
+                                faltando.append(call)
+                if faltando:
+                    sem_tab += [c.id for c in faltando]
+                    completadas += completar_tabulacoes(db, camp, faltando, janelas, ultimos_minutos)
     except Exception as e:
         log.exception("falha ao sincronizar com o Argus")
         status.registrar(chave, False, f"{type(e).__name__}: {e}")
         return {"ok": False, "erro": str(e), "ligacoes": novos, "enfileiradas": enfileirados}
 
-    status.registrar(chave, True, f"{novos} ligações recebidas, {enfileirados} enfileiradas")
-    return {"ok": True, "ligacoes": novos, "enfileiradas": enfileirados}
+    msg = f"{novos} ligações recebidas, {enfileirados} enfileiradas"
+    if sem_tab:
+        msg += (f" · {len(sem_tab)} sem tabulação no relatório de ligações ({completadas} completadas pelo relatório"
+                f" de tabulações). Campos recebidos: {', '.join(sorted(campos))}")
+    status.registrar(chave, True, msg)
+    return {"ok": True, "ligacoes": novos, "enfileiradas": enfileirados, "sem_tabulacao": len(sem_tab),
+            "tabulacoes_completadas": completadas, "campos": sorted(campos)}
+
+
+def _n(k: str) -> str:
+    return "".join(ch for ch in k.lower() if ch.isalnum())
+
+
+def _campo(item: dict, *nomes: str):
+    norm = {_n(k): v for k, v in item.items()}
+    return next((norm[_n(n)] for n in nomes if norm.get(_n(n)) not in (None, "")), None)
+
+
+def completar_tabulacoes(db, camp: int, calls: list, janelas, ultimos_minutos: int | None) -> int:
+    """Ligações que chegaram sem tabulação: busca em /report/tabulacoesdetalhadas e casa pela ligação
+    (idLigacao) ou, sem ela, pelo lead (nrLead), ficando com a tabulação mais recente."""
+    from ..api.webhooks import achar_tabulacao
+    from . import pipeline
+
+    por_lig = {c.id_ligacao: c for c in calls if c.id_ligacao}
+    por_lead: dict[int, list] = {}
+    for c in calls:
+        if c.nr_lead:
+            por_lead.setdefault(int(c.nr_lead), []).append(c)
+    n = 0
+    try:
+        for a, b in janelas:
+            for t in argus_client.tabulacoes_detalhadas(camp, a, b, ultimos_minutos):
+                desc = achar_tabulacao(t)
+                if not desc:
+                    continue
+                lig, lead = _campo(t, "idLigacao"), _campo(t, "nrLead")
+                alvos = [por_lig[int(lig)]] if lig and str(lig).isdigit() and int(lig) in por_lig else \
+                    por_lead.get(int(lead), []) if lead and str(lead).isdigit() else []
+                id_tab = _campo(t, "idTabulacao", "codTabulacao")
+                for c in alvos:
+                    if not c.tabulacao_operador:
+                        n += 1
+                    c.tabulacao_operador = desc  # mais recente vence (o relatório vem em ordem)
+                    if id_tab is not None and str(id_tab).isdigit():
+                        c.id_tabulacao_argus = int(id_tab)
+                    pipeline.atualizar_divergencia(db, c)
+        db.commit()
+    except Exception:  # noqa: BLE001 - completar é extra: nunca derruba a sincronização
+        log.exception("falha ao completar tabulações pelo relatório de tabulações")
+        db.rollback()
+    return n
 
 
 def sincronizar_recentes(ultimos_minutos: int = 15) -> dict:

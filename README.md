@@ -251,6 +251,8 @@ O diagnóstico testa o token e mostra o formato das respostas (só nomes de camp
 | Operadores, ramal, equipe e supervisor | `/cmd/listarusuarios` | a cada `ARGUS_PONTO_MINUTOS` |
 | Ponto: entrada/saída e pausas | `/report/entradasaida`, `/report/pausasdetalhadas` | hoje a cada `ARGUS_PONTO_MINUTOS`; ontem fechado, uma vez depois da meia-noite |
 
+**Tabulação do operador.** O BenCrivo lê a tabulação do webhook de tabulação e do relatório de ligações, aceitando os nomes de campo do manual (`tabulacaoDesc`, `tabulado`) e variações. Se ela não vier no relatório de ligações, o BenCrivo completa pelo `/report/tabulacoesdetalhadas`, casando pela ligação ou pelo lead. Ligações que continuarem sem tabulação aparecem na Saúde do sistema, com os nomes dos campos recebidos (sem dados pessoais). Para preencher as ligações antigas, use *Recuperar período* na Saúde do sistema.
+
 A equipe da ligação vem do ramal do operador (`codUsuarioIntegracao` do webhook). O supervisor de cada equipe segundo o Argus aparece em *Usuários → Equipes dos supervisores*. O manual da API não lista os campos de cada linha dos relatórios de ponto. Se o Argus mandar nomes diferentes dos esperados, a tela Saúde mostra o erro com os campos recebidos, e a importação dos CSVs continua funcionando.
 
 ### Rodar na sua máquina (teste) ou no servidor com pm2
