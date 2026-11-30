@@ -26,6 +26,19 @@ def _client() -> httpx.Client:
     )
 
 
+def verificar(r: httpx.Response) -> None:
+    """Como raise_for_status, mas com o motivo que o Argus devolveu (descStatus ou o texto da resposta)."""
+    if r.status_code < 400:
+        return
+    motivo = ""
+    try:
+        j = r.json()
+        motivo = j.get("descStatus") or j.get("message") or j.get("erro") or str(j)
+    except Exception:  # noqa: BLE001
+        motivo = (r.text or "").strip()
+    raise ArgusError(f"{r.status_code} em {r.request.url.path}: {motivo[:300] or r.reason_phrase}")
+
+
 def campaign_ids() -> list[int]:
     return [int(x) for x in settings.argus_campaign_ids.split(",") if x.strip().isdigit()]
 
@@ -34,7 +47,7 @@ def listar_gravacoes(id_campanha: int, **filtros) -> list[dict]:
     """POST /cmd/listargravacoes — exige nrLead|idSkill|codCliente|cpfCnpj|telefone."""
     with _client() as c:
         r = c.post("/cmd/listargravacoes", json={"idCampanha": id_campanha, **filtros})
-        r.raise_for_status()
+        verificar(r)
         j = r.json()
     if j.get("codStatus", 1) < 1:
         raise ArgusError(j.get("descStatus"))
@@ -55,7 +68,7 @@ def ligacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim: d
     with _client() as c:
         while True:
             r = c.post("/report/ligacoesdetalhadas", json=body)
-            r.raise_for_status()
+            verificar(r)
             j = r.json()
             if j.get("codStatus", 1) < 1:
                 raise ArgusError(j.get("descStatus"))
@@ -69,7 +82,7 @@ def _cmd(caminho: str, body: dict, chave: str) -> list[dict]:
     """POST num /cmd/... que devolve {codStatus, descStatus, <chave>: [...]}"""
     with _client() as c:
         r = c.post(caminho, json={k: v for k, v in body.items() if v is not None})
-        r.raise_for_status()
+        verificar(r)
         j = r.json()
     if j.get("codStatus", 1) < 1:
         raise ArgusError(j.get("descStatus") or f"falha em {caminho}")
@@ -95,25 +108,52 @@ def listar_usuarios(id_campanha: int | None = None, ativo: bool | None = True, o
 
 def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime | None,
                ultimos_minutos: int | None, id_campanha: int | None):
-    body: dict = {"idCampanha": id_campanha}
+    """Relatórios de ponto. O manual diz que a campanha é opcional, mas há contas em que o Argus recusa sem ela
+    (400): nesse caso tenta campanha por campanha (ARGUS_CAMPAIGN_IDS) e, por fim, via GET."""
+    base: dict = {}
     if ultimos_minutos:
-        body["ultimosMinutos"] = ultimos_minutos
+        base["ultimosMinutos"] = ultimos_minutos
     else:
-        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
-    body = {k: v for k, v in body.items() if v is not None}
+        base["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
+        base["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+    if id_campanha is not None:
+        tentativas = [[("POST", {**base, "idCampanha": id_campanha})], [("GET", {**base, "idCampanha": id_campanha})]]
+    else:
+        camps = campaign_ids()
+        tentativas = [[("POST", base)]]
+        if camps:
+            tentativas.append([("POST", {**base, "idCampanha": c}) for c in camps])
+            tentativas.append([("GET", {**base, "idCampanha": c}) for c in camps])
+        tentativas.append([("GET", base)])
+    erros = []
     with _client() as c:
-        while True:
-            r = c.post(caminho, json=body)
-            r.raise_for_status()
-            j = r.json()
-            if j.get("codStatus", 1) < 1:
-                raise ArgusError(j.get("descStatus") or f"falha em {caminho}")
-            # a documentação tem um espaço antes de alguns nomes de campo: aceita as duas formas
-            yield from j.get(chave) or j.get(f" {chave}") or []
-            if j.get("endOfTable", True) or not j.get("idProxPagina"):
-                break
-            body["ultimoId"] = j["idProxPagina"]
+        for consultas in tentativas:
+            try:
+                paginas = [list(_paginar(c, caminho, chave, metodo, body)) for metodo, body in consultas]
+            except ArgusError as e:
+                erros.append(str(e))
+                if "400" not in str(e) and "404" not in str(e) and "405" not in str(e):
+                    raise  # token inválido, servidor fora...: não adianta variar o pedido
+                continue
+            for itens in paginas:
+                yield from itens
+            return
+    raise ArgusError(f"o Argus recusou {caminho} em todas as formas: " + " | ".join(dict.fromkeys(erros)))
+
+
+def _paginar(c: httpx.Client, caminho: str, chave: str, metodo: str, body: dict):
+    body = dict(body)
+    while True:
+        r = c.post(caminho, json=body) if metodo == "POST" else c.get(caminho, params=body)
+        verificar(r)
+        j = r.json()
+        if j.get("codStatus", 1) < 1:
+            raise ArgusError(j.get("descStatus") or f"falha em {caminho}")
+        # a documentação tem um espaço antes de alguns nomes de campo: aceita as duas formas
+        yield from j.get(chave) or j.get(f" {chave}") or []
+        if j.get("endOfTable", True) or not j.get("idProxPagina"):
+            break
+        body["ultimoId"] = j["idProxPagina"]
 
 
 def tabulacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim: datetime | None = None,
@@ -128,7 +168,7 @@ def tabulacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim:
     with _client() as c:
         while True:
             r = c.post("/report/tabulacoesdetalhadas", json=body)
-            r.raise_for_status()
+            verificar(r)
             j = r.json()
             if j.get("codStatus", 1) < 1:
                 raise ArgusError(j.get("descStatus") or "falha em /report/tabulacoesdetalhadas")
@@ -158,7 +198,7 @@ def download_gravacao(id_campanha: int, id_ligacao: int, pre_atendimento: bool =
             "opcaoCanais": settings.argus_audio_channels, "base64": "S"}
     with _client() as c:
         r = c.post("/cmd/downloadgravacao", json=body)
-        r.raise_for_status()
+        verificar(r)
         j = r.json()
     if "arquivoBase64" not in j:
         raise ArgusError(f"Resposta sem áudio: {str(j)[:200]}")

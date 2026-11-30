@@ -119,21 +119,30 @@ def _faltando(itens: list[dict], campos: dict, obrigatorios: tuple[str, ...]) ->
 def tabela_ponto(itens: list[dict], dia: date) -> list[list[str]]:
     _faltando(itens, CAMPOS_PONTO, ("operador", "entrada"))
     linhas = [["Data", "Grupo Atual", "Operador", "Entrada", "Saída"]]
+    vistos: set = set()
     for it in itens:
         ent = _texto(_pega(it, CAMPOS_PONTO["entrada"]))
         data = _texto(_pega(it, CAMPOS_PONTO["data"])) or (ent.split(" ")[0] if " " in ent else dia.isoformat())
-        linhas.append([data.split(" ")[0], _texto(_pega(it, CAMPOS_PONTO["grupo"])), _texto(_pega(it, CAMPOS_PONTO["operador"])),
-                       _hora(ent), _hora(_pega(it, CAMPOS_PONTO["saida"]))])
+        linha = [data.split(" ")[0], _texto(_pega(it, CAMPOS_PONTO["grupo"])), _texto(_pega(it, CAMPOS_PONTO["operador"])),
+                 _hora(ent), _hora(_pega(it, CAMPOS_PONTO["saida"]))]
+        if tuple(linha) not in vistos:  # a mesma linha vinda por mais de uma campanha
+            vistos.add(tuple(linha))
+            linhas.append(linha)
     return linhas
 
 
 def tabela_pausas(itens: list[dict]) -> list[list[str]]:
     _faltando(itens, CAMPOS_PAUSA, ("operador", "descricao", "inicio"))
     linhas = [["", "Grupo Operacional", "Operador", "Descrição da Pausa", "Inicio", "Fim", "Tempo"]]
+    vistas: set = set()
     for it in itens:
-        linhas.append(["", _texto(_pega(it, CAMPOS_PAUSA["grupo"])), _texto(_pega(it, CAMPOS_PAUSA["operador"])),
-                       _texto(_pega(it, CAMPOS_PAUSA["descricao"])), _texto(_pega(it, CAMPOS_PAUSA["inicio"])),
-                       _texto(_pega(it, CAMPOS_PAUSA["fim"])), _duracao(_pega(it, CAMPOS_PAUSA["tempo"]))])
+        linha = ["", _texto(_pega(it, CAMPOS_PAUSA["grupo"])), _texto(_pega(it, CAMPOS_PAUSA["operador"])),
+                 _texto(_pega(it, CAMPOS_PAUSA["descricao"])), _texto(_pega(it, CAMPOS_PAUSA["inicio"])),
+                 _texto(_pega(it, CAMPOS_PAUSA["fim"])), _duracao(_pega(it, CAMPOS_PAUSA["tempo"]))]
+        chave = (linha[2], linha[3], linha[4], linha[5])  # a mesma pausa por mais de uma campanha conta uma vez
+        if chave not in vistas:
+            vistas.add(chave)
+            linhas.append(linha)
     return linhas
 
 
