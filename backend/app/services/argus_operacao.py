@@ -10,6 +10,7 @@ aproximação (ex.: "nomeUsuario" ou "operador"); se faltar algum campo essencia
 recebidos, para ajustar o mapeamento (ver scripts/argus_diagnostico.py).
 """
 import logging
+import re
 import unicodedata
 from datetime import date, datetime, time, timedelta
 
@@ -26,15 +27,18 @@ log = logging.getLogger("argus_operacao")
 def sincronizar_operadores(db: Session) -> dict:
     campanhas = set(argus_client.campaign_ids())
     usuarios = argus_client.listar_usuarios(ativo=None)
-    t, n, inativos = agora(), 0, 0
-    for u in usuarios:
+    t, vistos = agora(), {}
+    # O Argus pode ter mais de uma conta com o mesmo nome (ex.: uma antiga, inativa). Inativas primeiro, para a
+    # conta ativa prevalecer; e cada nome vira um operador só (a chave é o nome normalizado).
+    for u in sorted(usuarios, key=lambda u: bool(u.get("ativo", True))):
         nome = (u.get("nome") or "").strip()
         if not nome:
             continue
         vinc = [c for c in (u.get("campanhas") or []) if not campanhas or c.get("idCampanha") in campanhas]
         principal = next((c for c in vinc if c.get("grupoUsuarioDesc")), None)
         k = ponto.chave(nome)
-        o = db.get(Operador, k) or Operador(chave=k, nome=nome)
+        o = vistos.get(k) or db.get(Operador, k) or Operador(chave=k, nome=nome)
+        vistos[k] = o
         o.nome, o.ramal, o.id_usuario_argus = nome, (str(u["ramal"]).strip() if u.get("ramal") else o.ramal), u.get("idUsuario")
         o.ativo = bool(u.get("ativo", True))
         if principal:
@@ -42,11 +46,10 @@ def sincronizar_operadores(db: Session) -> dict:
             o.supervisor_argus = (principal.get("nomeUsuarioSupervisor") or "").strip() or None
         o.origem, o.atualizado_em = "argus", t
         db.add(o)
-        n += 1
-        inativos += int(not o.ativo)
     db.flush()
     preenchidas = ponto.preencher_equipes(db)
-    return {"operadores": n, "inativos": inativos, "ligacoes_com_equipe": preenchidas}
+    inativos = sum(1 for o in vistos.values() if not o.ativo)
+    return {"operadores": len(vistos), "inativos": inativos, "ligacoes_com_equipe": preenchidas}
 
 
 def equipe_por_ramal(db: Session, ramal: str | None) -> str | None:
@@ -71,10 +74,12 @@ CAMPOS_PONTO = {
 CAMPOS_PAUSA = {
     "grupo": ("grupooperacional", "grupoatual", "grupousuariodesc", "grupo"),
     "operador": ("operador", "nomeusuario", "nomeoperador", "usuariooperador", "usuario", "nome"),
-    "descricao": ("descricaodapausa", "descricaopausa", "pausadesc", "pausa", "descpausa", "motivopausa", "descricao"),
+    # "ocupadoDesc" por último: nos estados de ocupado (ex.: NOVO LEAD) o Argus manda pausDesc vazio
+    "descricao": ("descricaodapausa", "descricaopausa", "pausadesc", "pausdesc", "pausa", "descpausa", "motivopausa",
+                  "descricao", "ocupadodesc"),
     "inicio": ("inicio", "datainicio", "iniciopausa", "datahorainicio", "datainiciopausa"),
     "fim": ("fim", "datafim", "fimpausa", "datahorafim", "datafimpausa"),
-    "tempo": ("tempo", "tempopausa", "duracao", "tempoemsegundos", "segundos", "tempototal"),
+    "tempo": ("tempo", "tempopausa", "duracao", "tempoemsegundos", "temposegundos", "segundos", "tempototal"),
 }
 
 
@@ -86,8 +91,17 @@ def _pega(item: dict, nomes: tuple[str, ...]):
     return None
 
 
+# Data/hora ISO do Argus: "2026-11-30T08:00:00.000-03:00" -> "2026-11-30 08:00:00" (hora local, sem ms nem fuso)
+_ISO = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$")
+
+
 def _texto(v) -> str:
-    return "" if v is None else str(v).strip().replace("T", " ")
+    """Texto limpo. Só converte o "T" de data ISO: nomes como "ARTHUR" ficam intactos."""
+    if v is None:
+        return ""
+    s = str(v).strip()
+    m = _ISO.match(s)
+    return f"{m[1]} {m[2]}" if m else s
 
 
 def _hora(v) -> str:
