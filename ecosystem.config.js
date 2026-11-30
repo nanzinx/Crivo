@@ -2,7 +2,7 @@
 //
 //   Produção:      npm --prefix frontend run build   (uma vez, e a cada atualização)
 //                  pm2 start ecosystem.config.js
-//   Desenvolvimento (recarrega ao salvar):
+//   Desenvolvimento (recarrega ao salvar; no Windows o painel roda em produção, ver abaixo):
 //                  pm2 start ecosystem.config.js --env dev
 //
 //   pm2 status · pm2 logs · pm2 restart all · pm2 stop all
@@ -50,7 +50,10 @@ module.exports = {
   ],
 };
 
-// em modo dev o Next roda "next dev" (recarrega ao salvar)
-if (process.argv.includes("dev") || process.env.BENCRIVO_DEV === "1") {
+// Em modo dev o Next roda "next dev" (recarrega ao salvar). No Windows, não: o "next dev" abre processos
+// auxiliares com janela própria e, por baixo do pm2, fecha e reabre sem parar. Lá o painel roda sempre em
+// produção (rode "npm --prefix frontend run build" depois de atualizar o código). Para forçar: BENCRIVO_NEXT_DEV=1.
+const querDev = process.argv.includes("dev") || process.env.BENCRIVO_DEV === "1";
+if (querDev && (!win || process.env.BENCRIVO_NEXT_DEV === "1")) {
   module.exports.apps[1].args = "dev -p 3000";
 }
