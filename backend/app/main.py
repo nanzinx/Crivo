@@ -46,6 +46,29 @@ async def _operacao_argus():
         await asyncio.sleep(max(5, settings.argus_ponto_minutos) * 60)
 
 
+async def _pasta_discadora():
+    """Pasta vigiada com o relatório detalhado da discadora (quem desligou). Temporário até a API do Argus expor."""
+    from .database import SessionLocal
+    from .services import local_ingestor, status
+
+    def _rodar():
+        with SessionLocal() as db:
+            return local_ingestor.importar_pasta_discadora(db)
+
+    while True:
+        try:
+            r = await asyncio.to_thread(_rodar)
+            if r["arquivos"]:
+                linhas = sum(d.get("linhas_enriquecidas", 0) for d in r["detalhes"])
+                status.registrar(status.CRUZAMENTO, r["erros"] == 0,
+                                 f"Pasta da discadora: {r['importados']} arquivo(s) importado(s), "
+                                 f"{linhas} linhas cruzadas, {r['erros']} com erro")
+        except Exception as e:  # pragma: no cover
+            log.exception("pasta da discadora")
+            status.registrar(status.CRUZAMENTO, False, f"Pasta da discadora: {type(e).__name__}: {e}")
+        await asyncio.sleep(max(1, settings.discadora_csv_minutos) * 60)
+
+
 def _ciclo_monitoramento() -> None:
     """Avalia os alertas e, na hora certa, gera e envia o relatório do dia."""
     from .database import SessionLocal
@@ -75,8 +98,10 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(_poll_argus()) if settings.argus_token and argus_client.campaign_ids() else None
     monitor = asyncio.create_task(_monitorar())
     operacao = asyncio.create_task(_operacao_argus()) if settings.argus_token and settings.argus_ponto_automatico else None
+    pasta = asyncio.create_task(_pasta_discadora())
     yield
     monitor.cancel()
+    pasta.cancel()
     if operacao:
         operacao.cancel()
     if task:

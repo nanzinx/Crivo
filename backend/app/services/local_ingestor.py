@@ -4,6 +4,9 @@ import csv
 import io
 import json
 import re
+import logging
+import shutil
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -321,6 +324,61 @@ def import_cruzar_dados(db: Session, path: str | None = None, conteudo: bytes | 
         out["aviso"] = ("Cabeçalho não reconhecido; colunas lidas pela posição do layout antigo: "
                         + ", ".join(por_posicao))
     return out
+
+
+log = logging.getLogger("crivo")
+_PASTA_IDADE_MIN_S = 30  # arquivo mais novo que isso pode ainda estar sendo copiado
+
+
+def _mover(arq: Path, destino: Path) -> None:
+    destino.mkdir(exist_ok=True)
+    nome = f"{datetime.now():%Y%m%d-%H%M%S}_{arq.name}"
+    shutil.move(str(arq), str(destino / nome))
+
+
+def importar_pasta_discadora(db: Session, pasta: str | None = None) -> dict:
+    """Pasta vigiada: importa cada *.csv do relatório da discadora e o arquiva em importados/ ou com_erro/.
+
+    Ignora subpastas e arquivos modificados há menos de 30 s. Arquivo travado (Windows) fica para o próximo ciclo."""
+    raiz = Path(pasta or settings.discadora_csv_dir)
+    raiz.mkdir(parents=True, exist_ok=True)
+    agora_ts = time.time()
+    candidatos = []
+    for f in raiz.iterdir():
+        try:
+            if f.is_file() and f.suffix.lower() == ".csv" and agora_ts - f.stat().st_mtime > _PASTA_IDADE_MIN_S:
+                candidatos.append((f.stat().st_mtime, f))
+        except OSError:
+            continue
+    res: dict = {"arquivos": 0, "importados": 0, "erros": 0, "detalhes": []}
+    for _, f in sorted(candidatos, key=lambda t: t[0]):
+        res["arquivos"] += 1
+        try:
+            r = import_cruzar_dados(db, path=str(f))
+            erro = r.get("erro")
+        except PermissionError:
+            res["arquivos"] -= 1  # aberto em outro programa: tenta no próximo ciclo
+            continue
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            erro, r = f"{type(e).__name__}: {e}", {}
+        try:
+            if erro:
+                log.error("Pasta da discadora: %s falhou: %s", f.name, erro)
+                _mover(f, raiz / "com_erro")
+                res["erros"] += 1
+                res["detalhes"].append({"arquivo": f.name, "ok": False, "erro": erro})
+            else:
+                _mover(f, raiz / "importados")
+                res["importados"] += 1
+                res["detalhes"].append({"arquivo": f.name, "ok": True,
+                                        "linhas_enriquecidas": r.get("linhas_enriquecidas", 0)})
+        except PermissionError:
+            res["arquivos"] -= 1
+            res["importados" if not erro else "erros"] -= 1
+            res["detalhes"].pop()
+            log.warning("Pasta da discadora: %s em uso, fica para o próximo ciclo", f.name)
+    return res
 
 
 def import_legacy_html(db: Session, path: str | None = None) -> dict:

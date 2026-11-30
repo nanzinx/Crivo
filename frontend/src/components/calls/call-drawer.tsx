@@ -24,7 +24,7 @@ import { usePlayer } from "@/components/player/player-context";
 import { ResultadoPanel } from "./resultado-panel";
 import { Button, CategoryBadge, GravidadePill, NaoLigarPill, Pill, Skeleton } from "@/components/ui/primitives";
 import { api, type Call } from "@/lib/api";
-import { DESLIG_LABEL, STATUS_LABEL, catLabel, cn, fmtDateTime, fmtDur, fmtPhone } from "@/lib/utils";
+import { DESLIG_AUSENTE_DICA, DESLIG_LABEL, STATUS_LABEL, catLabel, cn, fmtDateTime, fmtDur, fmtPhone } from "@/lib/utils";
 import { useAuth } from "@/components/auth-context";
 
 export function PlayButton({ call, queue, size = "md" }: { call: Call; queue?: Call[]; size?: "sm" | "md" }) {
@@ -282,8 +282,8 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
                     ].map(([k, v]) => (
                       <div key={k as string} className="min-w-0">
                         <dt className="text-ink-muted">{k}</dt>
-                        <dd className="truncate font-medium text-ink" title={String(v ?? "")}>
-                          {v ?? "—"}
+                        <dd className="truncate font-medium text-ink" title={k === "Desligado por" && !v ? DESLIG_AUSENTE_DICA : String(v ?? "")}>
+                          {v ?? (k === "Desligado por" ? <span className="font-normal text-ink-muted">não informado</span> : "—")}
                         </dd>
                       </div>
                     ))}

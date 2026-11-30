@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     legacy_html: str = str(DATA / "dashboard_gravacoes.html")
     cruzar_csv: str = str(DATA / "cruzar_dados.csv")
     argus_download_dir: str = str(DATA / "argus")
+    # Pasta vigiada: relatório detalhado da discadora (temporário até o Argus expor quem desligou na API)
+    discadora_csv_dir: str = str(DATA / "discadora")
+    discadora_csv_minutos: int = 5
 
     # Painel de saúde
     alerta_webhook_minutos: int = 30  # sem webhook há mais que isso, em horário comercial => alerta
@@ -75,7 +78,8 @@ class Settings(BaseSettings):
 
     def model_post_init(self, __context) -> None:
         # Caminhos relativos do .env valem a partir da raiz do repositório (não do diretório atual)
-        for campo in ("recordings_dir", "legacy_csv", "legacy_html", "cruzar_csv", "argus_download_dir"):
+        for campo in ("recordings_dir", "legacy_csv", "legacy_html", "cruzar_csv", "argus_download_dir",
+                      "discadora_csv_dir"):
             p = Path(getattr(self, campo))
             if not p.is_absolute():
                 object.__setattr__(self, campo, str((ROOT / p).resolve()))

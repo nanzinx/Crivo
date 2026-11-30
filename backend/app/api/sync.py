@@ -44,6 +44,16 @@ async def sync_cruzar(arquivo: UploadFile | None = File(None), db: Session = Dep
     return res
 
 
+@router.post("/discadora-pasta")
+def sync_discadora_pasta(db: Session = Depends(get_db)):
+    """Roda agora a importação da pasta vigiada (DISCADORA_CSV_DIR) com o relatório da discadora."""
+    res = local_ingestor.importar_pasta_discadora(db)
+    if res["arquivos"]:
+        status.registrar(status.CRUZAMENTO, res["erros"] == 0,
+                         f"Pasta da discadora: {res['importados']} importado(s), {res['erros']} com erro")
+    return res
+
+
 @router.post("/argus")
 def sync_argus(data_inicio: date | None = None, data_fim: date | None = None, ultimos_minutos: int | None = None):
     """Polling/backfill via /report/ligacoesdetalhadas (janelas de até 7 dias por consulta).

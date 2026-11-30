@@ -12,7 +12,7 @@ import { Button, Card, CategoryBadge, Empty, GravidadePill, NaoLigarPill, Pill, 
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
 import { api, baixarGravacoesZip, exportUrl, exportXlsxUrl, type Call } from "@/lib/api";
-import { DESLIG_LABEL, STATUS_LABEL, cn, fmtDateTime, fmtDur, fmtInt, maskPhone } from "@/lib/utils";
+import { DESLIG_AUSENTE_DICA, DESLIG_LABEL, STATUS_LABEL, cn, fmtDateTime, fmtDur, fmtInt, maskPhone } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 
@@ -258,7 +258,7 @@ function Row({ c, items, active, onOpen, index }: { c: Call; items: Call[]; acti
           <span className="truncate">Operador: {c.tabulacao_operador || "—"}</span>
         </div>
       </td>
-      <td className="hidden py-2.5 text-xs text-ink-2 xl:table-cell">{c.desligado_por ? DESLIG_LABEL[c.desligado_por] ?? c.desligado_por : "—"}</td>
+      <td className="hidden py-2.5 text-xs text-ink-2 xl:table-cell" title={c.desligado_por ? undefined : DESLIG_AUSENTE_DICA}>{c.desligado_por ? DESLIG_LABEL[c.desligado_por] ?? c.desligado_por : "—"}</td>
       <td className="num py-2.5 pr-4 text-right text-xs text-ink-2">{fmtDur(c.duracao_segundos)}</td>
     </motion.tr>
   );
