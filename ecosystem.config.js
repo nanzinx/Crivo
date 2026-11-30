@@ -29,8 +29,10 @@ module.exports = {
       env: { PYTHONUNBUFFERED: "1" },
       env_dev: { PYTHONUNBUFFERED: "1", PM2_DEV: "1" },
       autorestart: true,
-      max_restarts: 20,
-      restart_delay: 3000,
+      windowsHide: true, // no Windows, sem janela de console piscando
+      min_uptime: "10s", // caiu antes de 10 s = falha de inicialização (porta ocupada, .env...)
+      max_restarts: 10,
+      exp_backoff_restart_delay: 2000, // se falhar, espera cada vez mais antes de tentar de novo
     },
     {
       name: "bencrivo-web",
@@ -40,7 +42,10 @@ module.exports = {
       env: { NODE_ENV: "production", BACKEND_URL: "http://127.0.0.1:8000" },
       env_dev: { NODE_ENV: "development", BACKEND_URL: "http://127.0.0.1:8000" },
       autorestart: true,
-      restart_delay: 3000,
+      windowsHide: true,
+      min_uptime: "10s",
+      max_restarts: 10,
+      exp_backoff_restart_delay: 2000,
     },
   ],
 };
