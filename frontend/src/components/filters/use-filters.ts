@@ -8,6 +8,8 @@ import { isoDate } from "@/lib/utils";
 const KEYS: (keyof Filters)[] = [
   "data_inicio",
   "data_fim",
+  "hora_inicio",
+  "hora_fim",
   "categoria",
   "subcategoria",
   "tronco",
