@@ -64,3 +64,16 @@ def test_quem_desligou_vem_do_argus(monkeypatch):
     with SessionLocal() as db:
         c = db.scalars(select(Call).where(Call.id_ligacao == 996021)).one()
         assert c.desligado_por == "OPERADOR" and c.desligamento_detalhe == "BYE enviado"
+
+
+def test_campos_do_relatorio_real_de_ligacoes(monkeypatch):
+    """Nomes de campo vistos no diagnóstico do Argus da BenConsig."""
+    _sync(monkeypatch, [{"idLigacao": 996031, "usuarioOperador": "OP REAL", "tabulacao": "NÃO É O CLIENTE",
+                         "categoriaTabulacao": "INSUCESSO", "grupoOrigem": "ROBSON - COMERCIAL",
+                         "troncoDesc": "4NET - BENCONSIG", "tempoSegundos": 54, "tempoSegundosReacaoOperador": 3,
+                         "tipoLigacao": "Preditivo", "dataHoraLigacao": "2026-11-30 10:20:00"}], [])
+    with SessionLocal() as db:
+        c = db.scalars(select(Call).where(Call.id_ligacao == 996031)).one()
+        assert (c.tabulacao_operador, c.grupo_origem, c.tronco) == ("NÃO É O CLIENTE", "ROBSON - COMERCIAL", "4NET - BENCONSIG")
+        assert (c.tempo_reacao_operador, c.tipo_discagem, c.duracao_segundos) == (3, "PREDITIVO", 54)
+    assert achar_tabulacao({"tabulacao": "", "categoriaTabulacao": "INSUCESSO"}) is None, "categoria não é a tabulação"

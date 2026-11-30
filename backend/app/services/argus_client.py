@@ -39,6 +39,34 @@ def verificar(r: httpx.Response) -> None:
     raise ArgusError(f"{r.status_code} em {r.request.url.path}: {motivo[:300] or r.reason_phrase}")
 
 
+# O manual não diz o formato de data dos períodos, e cada relatório do Argus aceita um. Tentamos estes, em
+# ordem, e lembramos o que funcionou para cada endpoint.
+FORMATOS_DATA = ("%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M",
+                 "%d/%m/%Y", "%Y-%m-%d")
+_formato_ok: dict[str, str] = {}
+
+
+def _com_datas(caminho: str, inicio: datetime | None, fim: datetime | None, consulta) -> list:
+    """Chama `consulta(periodo)` com o período nos formatos de data até o Argus aceitar (sem período: direto)."""
+    if inicio is None or fim is None:
+        return list(consulta({}))
+    ordem = [_formato_ok[caminho]] if caminho in _formato_ok else []
+    ordem += [f for f in FORMATOS_DATA if f not in ordem]
+    erro = None
+    for fmt in ordem:
+        periodo = {"periodoInicial": inicio.strftime(fmt), "periodoFinal": fim.strftime(fmt)}
+        try:
+            itens = list(consulta(periodo))
+        except ArgusError as e:
+            if "formato" in str(e).lower() or "periodo" in str(e).lower() or "período" in str(e).lower():
+                erro = e
+                continue
+            raise
+        _formato_ok[caminho] = fmt
+        return itens
+    raise erro or ArgusError(f"nenhum formato de data aceito em {caminho}")
+
+
 def campaign_ids() -> list[int]:
     return [int(x) for x in settings.argus_campaign_ids.split(",") if x.strip().isdigit()]
 
@@ -56,26 +84,17 @@ def listar_gravacoes(id_campanha: int, **filtros) -> list[dict]:
 
 def ligacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim: datetime | None = None,
                         ultimos_minutos: int | None = None, id_status_ligacao: int | None = 1):
-    """POST /report/ligacoesdetalhadas — gera itens paginando por idProxPagina (máx. 7 dias/consulta)."""
+    """POST /report/ligacoesdetalhadas, paginando por idProxPagina (máx. 7 dias por consulta)."""
     body: dict = {"idCampanha": id_campanha}
     if id_status_ligacao is not None:
         body["idStatusLigacao"] = id_status_ligacao  # 1 = ATENDIMENTO
     if ultimos_minutos:
         body["ultimosMinutos"] = ultimos_minutos
-    else:
-        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+        inicio = fim = None
+    caminho = "/report/ligacoesdetalhadas"
     with _client() as c:
-        while True:
-            r = c.post("/report/ligacoesdetalhadas", json=body)
-            verificar(r)
-            j = r.json()
-            if j.get("codStatus", 1) < 1:
-                raise ArgusError(j.get("descStatus"))
-            yield from j.get("ligacoesDetalhadas", [])
-            if j.get("endOfTable") or not j.get("idProxPagina"):
-                break
-            body["ultimoId"] = j["idProxPagina"]
+        yield from _com_datas(caminho, inicio, fim,
+                              lambda periodo: _paginar(c, caminho, "ligacoesDetalhadas", "POST", {**body, **periodo}))
 
 
 def _cmd(caminho: str, body: dict, chave: str) -> list[dict]:
@@ -109,13 +128,12 @@ def listar_usuarios(id_campanha: int | None = None, ativo: bool | None = True, o
 def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime | None,
                ultimos_minutos: int | None, id_campanha: int | None):
     """Relatórios de ponto. O manual diz que a campanha é opcional, mas há contas em que o Argus recusa sem ela
-    (400): nesse caso tenta campanha por campanha (ARGUS_CAMPAIGN_IDS) e, por fim, via GET."""
+    (400): nesse caso tenta campanha por campanha (ARGUS_CAMPAIGN_IDS) e, por fim, via GET. O formato da data
+    também varia: ver _com_datas."""
     base: dict = {}
     if ultimos_minutos:
         base["ultimosMinutos"] = ultimos_minutos
-    else:
-        base["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        base["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+        inicio = fim = None
     if id_campanha is not None:
         tentativas = [[("POST", {**base, "idCampanha": id_campanha})], [("GET", {**base, "idCampanha": id_campanha})]]
     else:
@@ -129,10 +147,12 @@ def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime 
     with _client() as c:
         for consultas in tentativas:
             try:
-                paginas = [list(_paginar(c, caminho, chave, metodo, body)) for metodo, body in consultas]
+                paginas = [_com_datas(caminho, inicio, fim,
+                                      lambda periodo, m=metodo, b=body: _paginar(c, caminho, chave, m, {**b, **periodo}))
+                           for metodo, body in consultas]
             except ArgusError as e:
                 erros.append(str(e))
-                if "400" not in str(e) and "404" not in str(e) and "405" not in str(e):
+                if not any(cod in str(e) for cod in ("400", "404", "405")):
                     raise  # token inválido, servidor fora...: não adianta variar o pedido
                 continue
             for itens in paginas:
@@ -162,20 +182,11 @@ def tabulacoes_detalhadas(id_campanha: int, inicio: datetime | None = None, fim:
     body: dict = {"idCampanha": id_campanha}
     if ultimos_minutos:
         body["ultimosMinutos"] = ultimos_minutos
-    else:
-        body["periodoInicial"] = inicio.strftime("%Y-%m-%d %H:%M:%S")
-        body["periodoFinal"] = fim.strftime("%Y-%m-%d %H:%M:%S")
+        inicio = fim = None
+    caminho = "/report/tabulacoesdetalhadas"
     with _client() as c:
-        while True:
-            r = c.post("/report/tabulacoesdetalhadas", json=body)
-            verificar(r)
-            j = r.json()
-            if j.get("codStatus", 1) < 1:
-                raise ArgusError(j.get("descStatus") or "falha em /report/tabulacoesdetalhadas")
-            yield from j.get("tabulacoes") or j.get(" tabulacoes") or []
-            if j.get("endOfTable", True) or not j.get("idProxPagina"):
-                break
-            body["ultimoId"] = j["idProxPagina"]
+        yield from _com_datas(caminho, inicio, fim,
+                              lambda periodo: _paginar(c, caminho, "tabulacoes", "POST", {**body, **periodo}))
 
 
 def entradas_saidas(inicio: datetime | None = None, fim: datetime | None = None, ultimos_minutos: int | None = None,

@@ -62,3 +62,36 @@ def test_token_invalido_nao_fica_tentando(monkeypatch):
     with pytest.raises(argus_client.ArgusError, match="403.*Token inválido"):
         list(argus_client.entradas_saidas(INI, FIM))
     assert len(pedidos) == 1
+
+
+def test_formato_da_data_que_o_argus_aceita(monkeypatch):
+    argus_client._formato_ok.clear()
+
+    def responder(metodo, caminho, body):
+        if "idCampanha" not in body:
+            return httpx.Response(400, json={"codStatus": 0, "descStatus": "Parametro(s) inválido(s)."})
+        if "/" not in str(body.get("periodoInicial")):  # como no Argus real: só aceita dd/mm/aaaa
+            return httpx.Response(400, json={"codStatus": 0, "descStatus": 'Formato do parâmetro "PeriodoInicial" inválido.'})
+        return httpx.Response(200, json={"codStatus": 1, "endOfTable": True, "entradasSaidas": [{"operador": "CAIO"}]})
+
+    pedidos = _argus(monkeypatch, responder)
+    assert list(argus_client.entradas_saidas(INI, FIM)) == [{"operador": "CAIO"}] * 2
+    aceito = [b for _, _, b in pedidos if "/" in str(b.get("periodoInicial"))][0]
+    assert aceito["periodoInicial"] == "29/11/2026 00:00:00" and aceito["periodoFinal"] == "29/11/2026 23:59:59"
+    assert argus_client._formato_ok["/report/entradasaida"] == "%d/%m/%Y %H:%M:%S", "lembra o formato aceito"
+    n = len(pedidos)
+    list(argus_client.entradas_saidas(INI, FIM))
+    assert all("/" in str(b.get("periodoInicial")) for _, _, b in pedidos[n + 1:]), "na próxima vez já usa o certo"
+
+
+def test_ligacoes_tambem_acham_o_formato(monkeypatch):
+    argus_client._formato_ok.clear()
+
+    def responder(metodo, caminho, body):
+        if "T" not in str(body.get("periodoInicial")):
+            return httpx.Response(400, json={"descStatus": 'Formato do parâmetro "PeriodoInicial" inválido.'})
+        return httpx.Response(200, json={"codStatus": 1, "endOfTable": True, "ligacoesDetalhadas": [{"idLigacao": 1}]})
+
+    _argus(monkeypatch, responder)
+    assert list(argus_client.ligacoes_detalhadas(12, INI, FIM)) == [{"idLigacao": 1}]
+    assert argus_client._formato_ok["/report/ligacoesdetalhadas"] == "%Y-%m-%dT%H:%M:%S"

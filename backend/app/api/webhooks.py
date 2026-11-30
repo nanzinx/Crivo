@@ -44,7 +44,7 @@ def achar_tabulacao(p: dict) -> str | None:
             return v.strip()
     for k, v in p.items():
         nk = _norm(k)
-        if "tabula" in nk and not any(x in nk for x in ("id", "cod", "data", "dt", "hora", "tipo")) \
+        if "tabula" in nk and not any(x in nk for x in ("id", "cod", "data", "dt", "hora", "tipo", "categoria", "origem")) \
                 and isinstance(v, str) and v.strip() and not v.strip().isdigit():
             return v.strip()
     return None
@@ -100,6 +100,15 @@ def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | Non
     if id_tab is not None and str(id_tab).isdigit():
         call.id_tabulacao_argus = int(id_tab)
     call.data_ligacao = _dt(g("dataInicioLigacao", "dataHoraLigacao")) or call.data_ligacao
+    tronco = g("troncoDesc", "tronco")
+    if isinstance(tronco, str) and tronco.strip():
+        call.tronco = tronco.strip()
+    reacao = g("tempoSegundosReacaoOperador", "tempoReacaoOperador")
+    if isinstance(reacao, (int, float)) or (isinstance(reacao, str) and reacao.strip().isdigit()):
+        call.tempo_reacao_operador = int(reacao)
+    tipo = g("tipoLigacao")
+    if isinstance(tipo, str) and tipo.strip():
+        call.tipo_discagem = tipo.strip().upper()[:32]
     dur = g("tempoLigacao", "tempoSegundos")
     if dur is not None:
         call.duracao_segundos = float(dur)
