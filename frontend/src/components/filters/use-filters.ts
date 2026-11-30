@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Filters } from "@/lib/api";
 import { isoDate } from "@/lib/utils";
 
@@ -43,9 +43,18 @@ export function useFilters() {
 
   const page = Number(sp.get("page") || 1);
 
+  // Duas mudanças seguidas (ex.: "das" e "às") antes de o router atualizar a URL não podem apagar
+  // uma à outra: a segunda parte da URL que a primeira acabou de pedir.
+  const pendente = useRef<string | null>(null);
+  useEffect(() => {
+    pendente.current = null;
+  }, [sp]);
+  const atual = useCallback(() => new URLSearchParams(pendente.current ?? sp.toString()), [sp]);
+
   const replace = useCallback(
     (next: URLSearchParams) => {
       const s = next.toString();
+      pendente.current = s;
       router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
     },
     [router, pathname],
@@ -53,7 +62,7 @@ export function useFilters() {
 
   const setFilters = useCallback(
     (patch: Partial<Filters>) => {
-      const next = new URLSearchParams(sp.toString());
+      const next = atual();
       for (const [k, v] of Object.entries(patch)) {
         if (v === undefined || v === null || v === "") next.delete(k);
         else next.set(k, String(v));
@@ -61,17 +70,17 @@ export function useFilters() {
       next.delete("page");
       replace(next);
     },
-    [sp, replace],
+    [atual, replace],
   );
 
   const setPage = useCallback(
     (p: number) => {
-      const next = new URLSearchParams(sp.toString());
+      const next = atual();
       if (p <= 1) next.delete("page");
       else next.set("page", String(p));
       replace(next);
     },
-    [sp, replace],
+    [atual, replace],
   );
 
   const reset = useCallback(() => replace(new URLSearchParams()), [replace]);

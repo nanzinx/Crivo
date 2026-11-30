@@ -87,7 +87,7 @@ export function FilterBar({ showStatus = false }: { showStatus?: boolean }) {
               type="time"
               value={f.hora_inicio ?? ""}
               onChange={(e) => setFilters({ hora_inicio: e.target.value })}
-              className="w-[74px] bg-transparent outline-none"
+              className="w-[84px] bg-transparent outline-none"
               aria-label="Hora inicial"
             />
             <span className="text-ink-muted">às</span>
@@ -95,7 +95,7 @@ export function FilterBar({ showStatus = false }: { showStatus?: boolean }) {
               type="time"
               value={f.hora_fim ?? ""}
               onChange={(e) => setFilters({ hora_fim: e.target.value })}
-              className="w-[74px] bg-transparent outline-none"
+              className="w-[84px] bg-transparent outline-none"
               aria-label="Hora final"
             />
           </label>
