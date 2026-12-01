@@ -6,7 +6,8 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import worker
-from .api import auth, avaliacoes, calls, monitoramento, operadores, ponto, saude, supervisao, sync, tabulacoes, webhooks
+from .api import (auth, avaliacoes, calls, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
+                  webhooks)
 from .config import settings
 from .database import init_db
 from .services import argus_client, sincronizador
@@ -112,13 +113,15 @@ app = FastAPI(title="BenCrivo", description="BenCrivo (BenConsig): monitoria de 
               version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["*"], allow_headers=["*"])
 protegido = [Depends(auth.exigir_login)]  # o webhook do Argus usa segredo próprio; /health fica aberto
+so_sistema = [*protegido, Depends(auth.exigir_sistema)]  # alertas, relatórios e saúde: admin e leitura
 app.include_router(auth.router)
 app.include_router(calls.router, dependencies=protegido)
 app.include_router(webhooks.router)
 app.include_router(sync.router, dependencies=protegido)
-app.include_router(saude.router, dependencies=protegido)
+app.include_router(saude.router, dependencies=so_sistema)
 app.include_router(tabulacoes.router, dependencies=protegido)
-app.include_router(monitoramento.router, dependencies=protegido)
+app.include_router(monitoramento.router, dependencies=so_sistema)
+app.include_router(notificacoes.router, dependencies=protegido)
 app.include_router(avaliacoes.router, dependencies=protegido)
 app.include_router(supervisao.router, dependencies=protegido)
 app.include_router(ponto.router, dependencies=protegido)

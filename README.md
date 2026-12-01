@@ -93,7 +93,7 @@ Cada gravação baixada entra na **fila da monitoria**. A monitora ouve e regist
 <td valign="top">
 
 ### 👥 Perfis
-A **monitora de qualidade** registra os resultados; o **supervisor** acompanha, confirma tabulações e cuida dos alertas; o perfil **só leitura** consulta. Cada avaliação fica no nome de quem avaliou.
+A **monitora de qualidade** registra os resultados; o **supervisor** acompanha a equipe dele e confirma tabulações; o perfil **só leitura** consulta. **Alertas e relatórios** e **Saúde do sistema** são só do administrador (e do só leitura, para consultar); supervisor e monitora recebem os alertas de negócio pelo sino de **Notificações** (o supervisor, só os das equipes dele). Cada avaliação fica no nome de quem avaliou.
 
 </td>
 </tr>
@@ -660,6 +660,7 @@ Use o botão **Testar** da tela para conferir o envio.
 | `GET` / `POST` | `/api/v1/relatorios` · `/api/v1/relatorios/gerar?enviar=true` | Lista / gera (e envia) o relatório do dia |
 | `GET` | `/api/v1/relatorios/{id}/html` | Versão de e-mail do relatório |
 | `POST` | `/api/v1/notificacoes/teste` | Envia uma mensagem de teste pelos canais configurados |
+| `GET` | `/api/v1/notificacoes` | Alertas abertos sem os de sistema, no escopo da equipe de quem está logado (o sino) |
 
 **Filtros** (os mesmos em listagem, exportação e analytics, então cards, gráficos e tabela sempre batem): `data_inicio`, `data_fim`, `categoria`, `subcategoria`, `operador`, `tronco`, `campanha`, `telefone`, `tipo_agente`, `tipo_discagem`, `desligado_por`, `divergencia`, `gravidade`, `nao_ligar`, `revisao` (fila da monitoria), `revisado` (já avaliada), `status`, `q`. A listagem aceita `ordenar=gravidade`.
 

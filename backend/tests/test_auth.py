@@ -9,6 +9,8 @@ from app.database import SessionLocal
 from app.main import app
 from app.models import Avaliacao, Call, Sessao, Usuario
 from app.services import auth
+from helpers import criar as _criar
+from helpers import login as _login
 
 
 @pytest.fixture
@@ -22,17 +24,6 @@ def com_login(monkeypatch):
         db.commit()
     with TestClient(app) as c:
         yield c
-
-
-def _criar(email, papel, senha="senha-forte-1", nome=None):
-    with SessionLocal() as db:
-        u = auth.criar_usuario(db, email, nome or email.split("@")[0].title(), senha, papel)
-        db.commit()
-        return u.id
-
-
-def _login(c, email, senha="senha-forte-1"):
-    return c.post("/api/v1/auth/login", json={"email": email, "senha": senha})
 
 
 # --------------------------------------------------------------------------- senhas e sessões

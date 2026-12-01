@@ -50,6 +50,8 @@ def exigir_papel(*papeis: str, mensagem: str | None = None):
 
 
 exigir_admin = exigir_papel("admin", mensagem="Só administradores gerenciam usuários.")
+# Alertas, relatórios e Saúde do sistema: administrador (e leitura, que só consulta). Supervisor e monitora usam /notificacoes.
+exigir_sistema = exigir_papel("admin", "leitura", mensagem="Alertas e Saúde do sistema são só para administradores.")
 
 
 def escopo_equipe(request: Request, db: Session = Depends(get_db), _u=Depends(exigir_login)) -> list[str] | None:

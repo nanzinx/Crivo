@@ -21,7 +21,7 @@ import logging
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, false, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -291,3 +291,18 @@ def serializar(a: Alerta) -> dict:
             "link": a.link, "valor": a.valor, "grupo": a.grupo, "aberto_em": iso(a.aberto_em), "atualizado_em": iso(a.atualizado_em),
             "resolvido_em": iso(a.resolvido_em), "notificado_em": iso(a.notificado_em),
             "reconhecido_por": a.reconhecido_por, "reconhecido_em": iso(a.reconhecido_em)}
+
+
+def filtro_visivel(grupos: list[str] | None):
+    """Condição SQL: alertas das equipes indicadas e os gerais (sem equipe: tronco, LGPD, sistema). None = todos."""
+    if grupos is None:
+        return true()
+    return or_(Alerta.grupo.is_(None), Alerta.grupo.in_(grupos) if grupos else false())
+
+
+def visiveis(db: Session, grupos: list[str] | None, *, incluir_sistema: bool = True) -> list[Alerta]:
+    """Alertas abertos no escopo (ver filtro_visivel), críticos primeiro e mais recentes antes."""
+    q = select(Alerta).where(Alerta.resolvido_em.is_(None), filtro_visivel(grupos))
+    if not incluir_sistema:
+        q = q.where(Alerta.tipo != "sistema")
+    return list(db.scalars(q.order_by(Alerta.nivel, Alerta.aberto_em.desc())))
