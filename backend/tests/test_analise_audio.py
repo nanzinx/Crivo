@@ -8,7 +8,7 @@ import pytest
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Call
-from app.services import analise_audio, pipeline
+from app.services import analise_audio, argus_client, audio, pipeline
 
 TAXA = 8000
 rng = np.random.default_rng(7)
@@ -115,17 +115,20 @@ def test_canal_do_operador_configuravel(tmp_path, monkeypatch):
     assert analise_audio.analisar(path)["sugestao"]["codigo"] == "cliente_calado"
 
 
-def test_gravacao_baixada_ja_vem_analisada_e_avisa_a_tabulacao(client, tmp_path):
+def test_gravacao_baixada_ja_vem_analisada_e_avisa_a_tabulacao(client, tmp_path, monkeypatch):
     path = wav(tmp_path / "c.wav", cat(fala(3), silencio(3), fala(3)), cat(ruido_linha(3), fala(4), ruido_linha(2)))
+    monkeypatch.setattr(argus_client, "download_gravacao", lambda camp, lig: path)
     with SessionLocal() as db:
-        c = Call(id_ligacao=999501, status="pendente", origem="local", caminho_audio=path,
+        c = Call(id_ligacao=999501, id_campanha=7, status="pendente_avaliacao", origem="argus",
                  tabulacao_operador="LIGAÇÃO MUDA / CAIXA POSTAL", data_ligacao=datetime(2026, 10, 1, 10))
         db.add(c)
         db.flush()
         pipeline.atualizar_divergencia(db, c)
-        pipeline.preparar_call(db, c)
+        db.commit()
         cid = c.id
-        assert c.analise_audio["sugestao"]["codigo"] == "conversa"
+    assert audio.baixar(cid, "ouvir") == "disponivel"
+    with SessionLocal() as db:
+        assert db.get(Call, cid).analise_audio["sugestao"]["codigo"] == "conversa", "analisa no primeiro download"
     d = client.get(f"/api/v1/calls/{cid}").json()
     assert d["analise_audio"]["separado"] is True
     assert "tabulou muda/caixa postal, mas o cliente falou" in (d["alerta_audio"] or "")

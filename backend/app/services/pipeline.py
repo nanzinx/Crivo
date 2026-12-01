@@ -1,4 +1,4 @@
-"""Orquestra: gravação -> fila da monitora; resultado da avaliação -> divergência -> identidade."""
+"""Orquestra: resultado da avaliação -> divergência -> identidade. O áudio é baixado sob demanda (services/audio.py)."""
 import logging
 import re
 import unicodedata
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Call, ContactIdentity, Tabulacao
 from ..taxonomy import label_cat, label_sub
-from . import argus_client, avaliacoes, status, tabulacoes
+from . import avaliacoes, tabulacoes
 
 log = logging.getLogger("pipeline")
 
@@ -196,33 +196,3 @@ def duracao_audio(caminho: str | None) -> float | None:
         return round(float(f.info.length), 2) if f is not None and f.info and f.info.length else None
     except Exception:  # arquivo ausente, corrompido ou formato desconhecido
         return None
-
-
-def preparar_call(db: Session, call: Call, baixar_de_novo: bool = False) -> Call:
-    """Deixa a ligação pronta para a monitora: baixa a gravação do Argus (se preciso) e põe na fila de avaliação.
-
-    `baixar_de_novo`: baixa a gravação mesmo que já exista (ex.: arquivo corrompido). Não desfaz a avaliação.
-    """
-    do_argus = call.origem == "argus" and call.id_campanha and call.id_ligacao
-    if do_argus and (baixar_de_novo or not call.caminho_audio):
-        try:
-            call.caminho_audio = str(argus_client.download_gravacao(call.id_campanha, call.id_ligacao))
-            status.registrar(status.DOWNLOAD, True, f"Ligação #{call.id}", db=db)
-        except Exception as e:
-            call.erro = f"download: {str(e)[:300]}"
-            if call.status not in avaliacoes.FINALIZADAS:
-                call.status = avaliacoes.ERRO
-            db.commit()
-            status.registrar(status.DOWNLOAD, False, f"Ligação #{call.id}: {e}", db=db)
-            return call
-    if call.caminho_audio:
-        if not call.duracao_segundos:
-            call.duracao_segundos = duracao_audio(call.caminho_audio)
-        call.erro = None
-        if call.status in (avaliacoes.PENDENTE, avaliacoes.ERRO, None):
-            call.status = avaliacoes.PENDENTE_AVALIACAO
-        from . import analise_audio  # fala por lado, bip de caixa postal: sugestão para a monitora
-
-        analise_audio.analisar_ligacao(db, call, forcar=baixar_de_novo)
-    db.commit()
-    return call

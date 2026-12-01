@@ -9,7 +9,8 @@ from .config import settings
 log = logging.getLogger("database")
 
 _db_url = settings.resolved_database_url
-_args = {"check_same_thread": False} if _db_url.startswith("sqlite") else {}
+# SQLite: várias threads (API, fila de downloads, .zip) escrevem ao mesmo tempo; espera até 15 s pelo lock
+_args = {"check_same_thread": False, "timeout": 15} if _db_url.startswith("sqlite") else {}
 engine = create_engine(_db_url, connect_args=_args, future=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
