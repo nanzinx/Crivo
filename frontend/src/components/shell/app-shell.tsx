@@ -25,7 +25,7 @@ const NAV: ItemNav[] = [
   { href: "/monitoria", label: "Monitoria", short: "Monitoria", icon: ClipboardCheck },
   { href: "/supervisao", label: "Supervisão", short: "Supervisão", icon: Users },
   { href: "/ponto", label: "Controle de ponto", short: "Ponto", icon: Clock },
-  { href: "/script", label: "Script de vendas", short: "Script", icon: ScrollText, soDesktop: true },
+  { href: "/script", label: "Scripts", short: "Script", icon: ScrollText, soDesktop: true },
   { href: "/alertas", label: "Alertas e relatórios", short: "Alertas", icon: BellRing, papeis: PAPEIS_SISTEMA },
   { href: "/saude", label: "Saúde do sistema", short: "Saúde", icon: Activity, soDesktop: true, papeis: PAPEIS_SISTEMA },
   { href: "/configuracao", label: "Configuração", short: "Config", icon: Settings2, soDesktop: true, papeis: ["admin"] },

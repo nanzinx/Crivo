@@ -134,8 +134,39 @@ class Avaliacao(Base):
     trava_ate: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class ScriptModelo(Base):
+    """Script por campanha/grupo (ex.: "Script de vendas", "URA"). Cada modelo tem suas próprias versões.
+
+    O modelo `padrao` é usado quando nenhuma regra (ScriptRegra) casa com a ligação.
+    """
+
+    __tablename__ = "script_modelos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    descricao: Mapped[str | None] = mapped_column(Text)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ScriptRegra(Base):
+    """Qual modelo de script vale para a ligação: campanha > grupo > tipo de discagem > padrão.
+
+    campo: campanha (Call.id_campanha) | grupo (Call.grupo_origem) | tipo_discagem (Call.tipo_discagem).
+    """
+
+    __tablename__ = "script_regras"
+    __table_args__ = (UniqueConstraint("campo", "valor", name="uq_script_regra_campo_valor"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    modelo_id: Mapped[int] = mapped_column(ForeignKey("script_modelos.id"), index=True)
+    campo: Mapped[str] = mapped_column(String(20))
+    valor: Mapped[str] = mapped_column(String(128))
+    prioridade: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ScriptVersao(Base):
-    """Versão do script de vendas. Só uma fica ativa; a avaliação guarda a versão com que foi feita.
+    """Versão de um modelo de script. Só uma por modelo fica ativa; a avaliação guarda a versão com que foi feita.
 
     status: rascunho (editável) | ativa | arquivada. Versão já usada em avaliação não muda mais.
     """
@@ -143,6 +174,7 @@ class ScriptVersao(Base):
     __tablename__ = "script_versoes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    modelo_id: Mapped[int | None] = mapped_column(ForeignKey("script_modelos.id"), index=True)
     nome: Mapped[str] = mapped_column(String(120))
     numero: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="rascunho", index=True)

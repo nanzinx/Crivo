@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 from sqlalchemy import create_engine, text
 
-from app.database import init_db
+from app.database import MIGRACOES, init_db
 
 ESQUEMA = "migracao_teste"
 
@@ -139,7 +139,8 @@ def test_banco_novo_registra_a_migracao_sem_fazer_nada():
     init_db(eng)
     init_db(eng)
     with eng.connect() as conn:
-        assert [r[0] for r in conn.execute(text("SELECT nome FROM schema_migracoes"))] == ["001_monitoria_humana"]
+        feitas = [r[0] for r in conn.execute(text("SELECT nome FROM schema_migracoes"))]
+        assert sorted(feitas) == sorted(nome for nome, _ in MIGRACOES), "cada migração registrada uma vez"
         assert conn.execute(text("SELECT COUNT(*) FROM avaliacoes")).scalar() == 0
     eng.dispose()
 

@@ -346,6 +346,26 @@ export function AvaliacaoView({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // ------------------------------------------------------------ trocar o script (rascunho ainda sem marcações)
+  const podeTrocarScript =
+    !leitura &&
+    !Object.values(itens).some((i) => i.estado || (i.comentario ?? "").trim()) &&
+    !marcas.some((m) => m.item_id != null);
+  const trocarScript = useMutation({
+    mutationFn: async (modeloId: number) => {
+      if (sujo) await api.salvarAvaliacao(av.id, payload());
+      return api.trocarScriptAvaliacao(av.id, modeloId);
+    },
+    onSuccess: (r) => {
+      setAv(r);
+      setItens(Object.fromEntries(r.itens.map((i) => [i.item_id, i])));
+      setSel(null);
+      setSujo(false);
+      toast.success(`Agora avaliando com o script “${r.script?.modelo?.nome ?? r.script?.nome}”`);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+
   // ------------------------------------------------------------ finalizar / não avaliável / reabrir / sair
   const depois = (r: AvaliacaoCompleta, msg: string) => {
     setAv(r);
@@ -712,6 +732,14 @@ export function AvaliacaoView({
 
         {/* ------------------------------------------------ coluna do script */}
         <div className="space-y-4">
+          <ScriptChip
+            nome={script.modelo?.nome ?? script.nome}
+            numero={script.numero}
+            modeloId={script.modelo_id}
+            podeTrocar={podeTrocarScript}
+            trocando={trocarScript.isPending}
+            onTrocar={(id) => trocarScript.mutate(id)}
+          />
           <section className="card p-4">
             <h2 className="card-title mb-2">Desfecho da ligação</h2>
             <div
@@ -1482,5 +1510,56 @@ function Atalhos() {
         ))}
       </dl>
     </details>
+  );
+}
+
+/** Qual script esta avaliação usa; no rascunho sem marcações, a monitora pode trocar. */
+function ScriptChip({
+  nome,
+  numero,
+  modeloId,
+  podeTrocar,
+  trocando,
+  onTrocar,
+}: {
+  nome: string;
+  numero: number;
+  modeloId: number | null;
+  podeTrocar: boolean;
+  trocando: boolean;
+  onTrocar: (modeloId: number) => void;
+}) {
+  const { data: modelos } = useQuery({
+    queryKey: ["script-modelos"],
+    queryFn: api.scriptModelos,
+    enabled: podeTrocar,
+    staleTime: 60_000,
+  });
+  const opcoes = (modelos ?? []).filter((m) => m.ativo && m.versao_ativa);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Pill tone="brand">
+        Script {nome} v{numero}
+      </Pill>
+      {podeTrocar && opcoes.length > 1 && (
+        <label className="flex items-center gap-1.5 text-ink-muted">
+          trocar para
+          <select
+            value={modeloId ?? ""}
+            disabled={trocando}
+            onChange={(e) => e.target.value && Number(e.target.value) !== modeloId && onTrocar(Number(e.target.value))}
+            aria-label="Trocar o script desta avaliação"
+            className="h-7 rounded-lg border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-brand"
+          >
+            {opcoes.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.nome} (v{m.versao_ativa!.numero})
+              </option>
+            ))}
+          </select>
+          {trocando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        </label>
+      )}
+    </div>
   );
 }
