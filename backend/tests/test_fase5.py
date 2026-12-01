@@ -60,14 +60,17 @@ def test_supervisor_ve_so_os_alertas_da_equipe_dele(monkeypatch):
         u = u or auth.criar_usuario(db, "sup.f5@x.com", "Sup F5", "senha-forte-1", "supervisor")
         db.flush()
         equipes.definir(db, u.id, ["EQUIPE F5 B"])
-        db.add(Alerta(chave="geral:f5", tipo="sistema", nivel="critico", titulo="Geral", mensagem="x", grupo=None))
+        db.add(Alerta(chave="geral:f5", tipo="tronco", nivel="critico", titulo="Geral", mensagem="x", grupo=None))
+        db.add(Alerta(chave="sistema:f5", tipo="sistema", nivel="critico", titulo="Sistema", mensagem="x", grupo=None))
         db.commit()
     monkeypatch.setattr(settings, "auth_ativo", True)
     with TestClient(app) as c:
         c.post("/api/v1/auth/login", json={"email": "sup.f5@x.com", "senha": "senha-forte-1"})
-        chaves = {a["chave"] for a in c.get("/api/v1/alertas").json()["abertos"]}
+        assert c.get("/api/v1/alertas").status_code == 403, "supervisor vê os alertas pelas notificações"
+        chaves = {a["chave"] for a in c.get("/api/v1/notificacoes").json()["itens"]}
     assert "falha_critica:Op Falha F5" in chaves and "geral:f5" in chaves
     assert "aderencia:Op Nota Baixa" not in chaves, "alerta de outra equipe não aparece"
+    assert "sistema:f5" not in chaves, "alerta de sistema fica só com o administrador"
 
 
 def _ponto(db, dia, nome, entrada, grupo="EQUIPE F5 P"):

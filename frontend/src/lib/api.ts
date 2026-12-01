@@ -383,6 +383,9 @@ export type AlertasResp = {
   relatorio: { hora: number; dias: string };
 };
 
+/** Alertas abertos de negócio (sem os de sistema) no escopo de quem está logado: o sino de supervisor e monitora. */
+export type Notificacoes = { itens: Alerta[]; total: number };
+
 export type Relatorio = {
   id: number;
   data: string;
@@ -541,6 +544,7 @@ export const api = {
   relatorios: () => get<{ itens: Relatorio[]; canais: { webhook: boolean; email: boolean } }>("/api/v1/relatorios"),
   gerarRelatorio: (enviar: boolean, data?: string) => post<Relatorio>("/api/v1/relatorios/gerar", { enviar, data }),
   enviarRelatorio: (id: number) => post<Relatorio>(`/api/v1/relatorios/${id}/enviar`),
+  notificacoes: () => get<Notificacoes>("/api/v1/notificacoes"),
   testarNotificacao: () => post<{ enviado: boolean; canais?: string[]; erros?: Record<string, string>; motivo?: string }>("/api/v1/notificacoes/teste"),
   scriptAtivo: () => get<ScriptVersao>("/api/v1/scripts/ativo"),
   scriptVersoes: () => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes"),

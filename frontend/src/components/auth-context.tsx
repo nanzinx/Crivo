@@ -13,6 +13,8 @@ type Auth = {
   /** Registra o resultado das ligações (monitora de qualidade ou administrador). */
   podeAvaliar: boolean;
   admin: boolean;
+  /** Vê Alertas e relatórios e Saúde do sistema (administrador, só leitura ou login desligado). Os demais veem as notificações. */
+  veSistema: boolean;
   sair: () => Promise<void>;
 };
 
@@ -30,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     podeEditar: semLogin || (!!usuario && usuario.papel !== "leitura"),
     podeAvaliar: semLogin || usuario?.papel === "monitora" || usuario?.papel === "admin",
     admin: semLogin || usuario?.papel === "admin",
+    veSistema: semLogin || usuario?.papel === "admin" || usuario?.papel === "leitura",
     sair: async () => {
       await api.logout().catch(() => undefined);
       qc.clear();

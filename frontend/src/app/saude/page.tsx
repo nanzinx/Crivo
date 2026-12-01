@@ -21,12 +21,21 @@ import {
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CallDrawer } from "@/components/calls/call-drawer";
+import { PAPEIS_SISTEMA, SoPara } from "@/components/so-para";
 import { Button, Card, Empty, Pill, Skeleton } from "@/components/ui/primitives";
 import { AnimatedNumber } from "@/components/ui/stat-tile";
 import { api, type Evento, type Saude } from "@/lib/api";
 import { cn, fmtAgo, fmtDateTime, fmtInt, isoDate } from "@/lib/utils";
 
 export default function SaudePage() {
+  return (
+    <SoPara papeis={PAPEIS_SISTEMA}>
+      <SaudeConteudo />
+    </SoPara>
+  );
+}
+
+function SaudeConteudo() {
   const qc = useQueryClient();
   const { data, isLoading, isFetching, refetch } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 15_000 });
   const [open, setOpen] = useState<number | null>(null);

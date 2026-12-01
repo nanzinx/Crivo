@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
+import { PAPEIS_SISTEMA, SoPara } from "@/components/so-para";
 import { Button, Card, Empty, Pill, Skeleton } from "@/components/ui/primitives";
 import { api, relatorioHtmlUrl, type Alerta, type Relatorio } from "@/lib/api";
 import { cn, fmtAgo, fmtDateTime, fmtDay, fmtInt, fmtPct } from "@/lib/utils";
@@ -39,6 +40,14 @@ function lerNome() {
 }
 
 export default function AlertasPage() {
+  return (
+    <SoPara papeis={PAPEIS_SISTEMA}>
+      <AlertasConteudo />
+    </SoPara>
+  );
+}
+
+function AlertasConteudo() {
   const qc = useQueryClient();
   const { data: al, isLoading } = useQuery({ queryKey: ["alertas"], queryFn: api.alertas, refetchInterval: 30_000 });
   const { data: rels } = useQuery({ queryKey: ["relatorios"], queryFn: api.relatorios });

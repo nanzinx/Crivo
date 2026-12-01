@@ -10,10 +10,10 @@ import { api, type Usuario } from "@/lib/api";
 import { cn, fmtAgo } from "@/lib/utils";
 
 const PAPEIS: Record<string, { label: string; desc: string }> = {
-  admin: { label: "Administrador", desc: "Tudo, inclusive gerenciar usuários" },
-  monitora: { label: "Monitora de qualidade", desc: "Ouve as ligações e registra o resultado da avaliação" },
-  supervisor: { label: "Supervisor", desc: "Consulta, confirma tabulações, importa, cuida dos alertas" },
-  leitura: { label: "Só leitura", desc: "Só consulta" },
+  admin: { label: "Administrador", desc: "Tudo, inclusive usuários, alertas e saúde do sistema" },
+  monitora: { label: "Monitora de qualidade", desc: "Ouve as ligações, registra o resultado da avaliação e recebe as notificações" },
+  supervisor: { label: "Supervisor", desc: "Consulta a equipe dele, confirma tabulações e recebe as notificações da equipe" },
+  leitura: { label: "Só leitura", desc: "Só consulta (inclusive alertas e saúde do sistema)" },
 };
 
 export default function UsuariosPage() {
