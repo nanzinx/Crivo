@@ -113,3 +113,6 @@ export const initials = (name?: string | null) =>
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join("");
+
+export const DESLIG_AUSENTE_DICA =
+  "O Argus não envia quem desligou pela API. Salve o relatório da discadora na pasta configurada (DISCADORA_CSV_DIR) para preencher.";

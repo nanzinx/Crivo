@@ -344,6 +344,7 @@ Tudo fica no arquivo **`.env` na raiz** do repositório (modelo em [`.env.exampl
 | `ARGUS_CANAL_OPERADOR` | No estéreo separado, canal do operador (`0` esquerdo, `1` direito) | `0` |
 | `ARGUS_PONTO_AUTOMATICO` / `ARGUS_PONTO_MINUTOS` | Operadores e ponto pela API do Argus, e de quanto em quanto tempo | `true` / `30` |
 | `CRIVO_DOMINIO` | Domínio público do HTTPS automático (`--profile https`) | — |
+| `DISCADORA_CSV_DIR` / `DISCADORA_CSV_MINUTOS` | Pasta vigiada do relatório da discadora e intervalo de leitura | `./data/discadora` / `5` |
 | `CRUZAR_CSV` | Relatório detalhado da discadora | `./data/cruzar_dados.csv` |
 | `LEGACY_CSV` / `LEGACY_HTML` | Escuta manual anterior | `./data/…` |
 | `CORS_ORIGINS` | Origens liberadas no CORS | `http://localhost:3000,…` |
@@ -625,6 +626,7 @@ Use o botão **Testar** da tela para conferir o envio.
 | `GET` | `/api/v1/saude` | Integrações, fila, erros recentes e alertas |
 | `POST` | `/api/v1/webhooks/argus` | Recebe webhooks do Argus |
 | `POST` | `/api/v1/sync/local` | Importa o acervo local e cruza com a discadora |
+| `POST` | `/api/v1/sync/discadora-pasta` | Importa agora os CSVs da pasta vigiada (`DISCADORA_CSV_DIR`) |
 | `POST` | `/api/v1/sync/cruzar` | Cruza o relatório da discadora (upload `multipart` ou `CRUZAR_CSV`) |
 | `POST` | `/api/v1/sync/argus` | Polling/backfill manual |
 | `POST` | `/api/v1/sync/process` | Baixa as gravações pendentes ou com erro |
@@ -765,3 +767,11 @@ cd frontend && npm run lint && npm run build
   - Alertas de nota baixa, falha crítica, atraso recorrente e almoço longo (por equipe); relatório diário com monitoria e ponto; painel da operação e página do operador.
 
 <div align="center"><sub>Feito para enxergar o que cada ligação realmente foi.</sub></div>
+
+
+## Quem desligou: pasta da discadora (temporário)
+
+A API do Argus ainda não informa quem desligou a ligação. Enquanto isso: exporte o relatório detalhado de ligações
+no painel do Argus (CSV) e salve na pasta `DISCADORA_CSV_DIR` (padrão `data/discadora`). O BenCrivo importa sozinho a
+cada `DISCADORA_CSV_MINUTOS` minutos (arquivos com mais de 30 s) e move o arquivo para `importados/` (ou `com_erro/`).
+Quando o Argus expuser esse campo na API, esta pasta deixa de ser necessária.

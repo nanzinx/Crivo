@@ -56,6 +56,7 @@ import {
   fmtClock,
   fmtDateTime,
   fmtDur,
+  DESLIG_AUSENTE_DICA,
   DESLIG_LABEL,
 } from "@/lib/utils";
 import { AnalisePainel, Ondas, useEscuta, type Escuta } from "./audio-lados";
@@ -498,8 +499,8 @@ export function AvaliacaoView({
               >
                 <PhoneOff className="h-3.5 w-3.5 text-ink-muted" />
                 <span className="text-ink-muted">Desligou:</span>
-                <b className={cn("font-medium", call.desligado_por === "CLIENTE" && "text-brand", call.desligado_por === "OPERADOR" && "text-warn")}>
-                  {call.desligado_por ? (DESLIG_LABEL[call.desligado_por] ?? call.desligado_por) : "—"}
+                <b title={call.desligado_por ? undefined : DESLIG_AUSENTE_DICA} className={cn("font-medium", !call.desligado_por && "font-normal text-ink-muted", call.desligado_por === "CLIENTE" && "text-brand", call.desligado_por === "OPERADOR" && "text-warn")}>
+                  {call.desligado_por ? (DESLIG_LABEL[call.desligado_por] ?? call.desligado_por) : "não informado"}
                 </b>
               </div>
             </div>
