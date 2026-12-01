@@ -373,6 +373,47 @@ def test_arquivo_preso_no_windows_sai_no_proximo_ciclo(argus, monkeypatch):
     assert audio.limpar()["orfaos"] == 1 and not p.exists()
 
 
+# --------------------------------------------------------------------------- saúde
+def test_saude_mostra_estados_tempos_e_quem_pediu(client, argus):
+    futuro = agora() + timedelta(days=400)  # janela só com os downloads deste teste
+    cid = _call()
+    with SessionLocal() as db:
+        for i in range(1, 21):
+            db.add(AudioDownload(call_id=cid, iniciado_em=futuro - timedelta(hours=i), segundos=float(i), ok=True,
+                                 resultado="disponivel", motivo="ouvir", usuario_nome="Ana Monitora", bytes=100))
+        db.add(AudioDownload(call_id=cid, iniciado_em=futuro - timedelta(minutes=5), segundos=3.0, ok=False,
+                             resultado="falhou", motivo="zip", usuario_nome="Bia Supervisora", erro="timeout"))
+        db.commit()
+        d = audio.resumo(db, futuro)["downloads"]
+    assert (d["n_7d"], d["p50_s"], d["p95_s"], d["max_s"]) == (20, 10, 19, 20)
+    assert d["falhas_24h"] == 1 and d["tentativas_2h"] == 3 and d["falhas_2h"] == 1 and d["ultimo_erro"] == "timeout"
+    u = d["ultimos"][0]
+    assert (u["usuario"], u["motivo"], u["resultado"], u["call_id"]) == ("Bia Supervisora", "zip", "falhou", cid)
+
+    _baixada()
+    s = client.get("/api/v1/saude").json()
+    assert set(s["audio"]["por_estado"]) == set(audio.ESTADOS) and s["audio"]["por_estado"]["disponivel"] >= 1
+    assert s["audio"]["no_disco"]["arquivos"] >= 1 and s["audio"]["retencao_horas"] == settings.audio_retencao_horas
+    assert s["eventos"]["argus_download"]["ok"]
+
+
+def test_alertas_de_download(monkeypatch):
+    from app.api import saude
+
+    monkeypatch.setattr(settings, "alerta_download_p95_s", 60)
+    agora_ = agora()
+    falhando = saude._alertas({}, {}, 0, agora_, 0, {"tentativas_2h": 4, "falhas_2h": 3, "ultimo_erro": "Token inválido"})
+    (a,) = [x for x in falhando if x["titulo"] == "Downloads do Argus falhando"]
+    assert a["nivel"] == "critico" and "Token inválido" in a["mensagem"]
+    assert not saude._alertas({}, {}, 0, agora_, 0, {"tentativas_2h": 4, "falhas_2h": 1}), "uma falha isolada não alerta"
+    lento = saude._alertas({}, {}, 0, agora_, 0, {"p95_24h_s": 95.0, "n_ok_24h": 12})
+    assert [(x["titulo"], x["nivel"]) for x in lento] == [("Download lento", "atencao")]
+    assert not saude._alertas({}, {}, 0, agora_, 0, {"p95_24h_s": 95.0, "n_ok_24h": 2}), "amostra pequena"
+    # download que falha não vira "integração crítica"; nem a ligação antiga com erro
+    ev = {"argus_download": {"ok": False, "detalhe": "Ligação #1: timeout"}}
+    assert not saude._alertas(ev, {"erro": 5}, 0, agora_, 0, {})
+
+
 # --------------------------------------------------------------------------- perfis e LGPD
 @pytest.fixture
 def com_login(monkeypatch):
