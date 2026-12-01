@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Settings2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { EquipesConfig } from "@/components/configuracao/equipes";
 import { MetasConfig } from "@/components/configuracao/metas";
 import { ParametrosConfig } from "@/components/configuracao/parametros";
 import { TabulacoesConfig } from "@/components/configuracao/tabulacoes";
@@ -15,6 +16,7 @@ const ABAS = [
   { id: "metas", label: "Metas" },
   { id: "tabulacoes", label: "Tabulações" },
   { id: "parametros", label: "Parâmetros" },
+  { id: "equipes", label: "Equipes" },
 ] as const;
 type AbaId = (typeof ABAS)[number]["id"];
 
@@ -63,6 +65,7 @@ function Conteudo() {
       {aba === "metas" && <MetasConfig />}
       {aba === "tabulacoes" && <TabulacoesConfig />}
       {aba === "parametros" && <ParametrosConfig />}
+      {aba === "equipes" && <EquipesConfig />}
     </div>
   );
 }

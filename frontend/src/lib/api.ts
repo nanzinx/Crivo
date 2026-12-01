@@ -156,7 +156,20 @@ export type SupervisaoLinha = {
   feedback_melhorar: string | null;
   ciencia: Ciencia | null;
 };
-export type Equipes = { grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[]; supervisores: { id: number; nome: string; ativo: boolean; grupos: string[] }[] };
+export type EquipeAdmin = {
+  id: number;
+  nome: string;
+  descricao: string | null;
+  ativa: boolean;
+  grupos: string[];
+  supervisores: { id: number; nome: string }[];
+};
+export type Equipes = {
+  grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[];
+  supervisores: { id: number; nome: string; ativo: boolean; grupos: string[]; equipe_ids: number[] }[];
+  equipes: EquipeAdmin[];
+  grupos_sem_equipe: string[];
+};
 export type PontoLinha = {
   operador: string;
   grupo: string | null;
@@ -645,6 +658,12 @@ export const api = {
     get<{ total: number; page: number; page_size: number; itens: SupervisaoLinha[] }>("/api/v1/supervisao/avaliacoes", f),
   darCiencia: (id: number, devolutiva: string) => enviarJson<Ciencia>(`/api/v1/avaliacoes/${id}/ciencia`, "POST", { devolutiva }),
   equipes: () => get<Equipes>("/api/v1/equipes"),
+  criarEquipe: (e: { nome: string; descricao?: string | null; grupos: string[] }) => enviarJson<EquipeAdmin>("/api/v1/equipes", "POST", e),
+  editarEquipe: (id: number, e: { nome?: string; descricao?: string | null; grupos?: string[]; ativa?: boolean }) =>
+    enviarJson<EquipeAdmin>(`/api/v1/equipes/${id}`, "PATCH", e),
+  excluirEquipe: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/equipes/${id}`, "DELETE", {}),
+  definirEquipesDoSupervisor: (uid: number, equipe_ids: number[]) =>
+    enviarJson<{ id: number; equipe_ids: number[] }>(`/api/v1/usuarios/${uid}/equipes`, "PUT", { equipe_ids }),
   definirGrupos: (uid: number, grupos: string[]) => enviarJson<{ id: number; grupos: string[] }>(`/api/v1/usuarios/${uid}/grupos`, "PUT", { grupos }),
   pontoDatas: () => get<{ data: string; tem_pausas: boolean }[]>("/api/v1/ponto/datas"),
   pontoRelatorio: (p: { data: string; modo: string; grupo?: string }) => get<PontoRelatorio>("/api/v1/ponto/relatorio", p),

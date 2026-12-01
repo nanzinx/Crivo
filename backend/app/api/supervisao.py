@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Avaliacao, AvaliacaoCiencia, Call, Operador, Usuario, agora
+from ..models import Avaliacao, AvaliacaoCiencia, Call, Equipe, EquipeGrupo, Operador, Usuario, agora
 from ..services import equipes, exportacoes, planilha, supervisao
 from .auth import escopo_equipe, exigir_admin, exigir_papel
 
@@ -125,10 +125,14 @@ def listar_equipes(db: Session = Depends(get_db), _u=Depends(exigir_admin)):
     contagem = dict(grupos)
     for (g,) in db.execute(select(Operador.grupo).where(Operador.grupo.is_not(None)).distinct()):
         contagem.setdefault(g, 0)  # equipe conhecida pelo Argus/ponto, ainda sem ligação
+    em_equipe = set(db.scalars(select(EquipeGrupo.grupo)))
+    lista = db.scalars(select(Equipe).order_by(Equipe.nome)).all()
     return {"grupos": [{"nome": g, "ligacoes": contagem[g], "supervisores_argus": sorted(sup_argus.get(g, ()))}
                        for g in sorted(contagem)],
-            "supervisores": [{"id": s.id, "nome": s.nome, "ativo": s.ativo, "grupos": equipes.grupos_do(db, s.id)}
-                             for s in sups]}
+            "supervisores": [{"id": s.id, "nome": s.nome, "ativo": s.ativo, "grupos": equipes.grupos_do(db, s.id),
+                              "equipe_ids": equipes.equipes_do(db, s.id)} for s in sups],
+            "equipes": [equipes.serializar(db, e) for e in lista],
+            "grupos_sem_equipe": [g for g in sorted(contagem) if g.strip() and g not in em_equipe]}
 
 
 class GruposIn(BaseModel):
@@ -145,3 +149,78 @@ def definir_grupos(uid: int, dados: GruposIn, db: Session = Depends(get_db), _u=
     grupos = equipes.definir(db, uid, dados.grupos)
     db.commit()
     return {"id": uid, "grupos": grupos}
+
+
+class EquipeIn(BaseModel):
+    nome: str
+    descricao: str | None = None
+    grupos: list[str] = []
+
+
+class EquipeEdicaoIn(BaseModel):
+    nome: str | None = None
+    descricao: str | None = None
+    grupos: list[str] | None = None
+    ativa: bool | None = None
+
+
+def _equipe_ou_404(db: Session, eid: int) -> Equipe:
+    e = db.get(Equipe, eid)
+    if not e:
+        raise HTTPException(404, "Equipe não encontrada")
+    return e
+
+
+def _conflito(db: Session, e: equipes.ConflitoEquipe):
+    db.rollback()
+    return HTTPException(409, str(e))
+
+
+@router.post("/equipes")
+def criar_equipe(dados: EquipeIn, db: Session = Depends(get_db), _u=Depends(exigir_admin)):
+    try:
+        e = equipes.criar(db, dados.nome, dados.descricao, dados.grupos)
+        db.commit()
+    except equipes.ConflitoEquipe as ex:
+        raise _conflito(db, ex)
+    return equipes.serializar(db, e)
+
+
+@router.patch("/equipes/{eid}")
+def editar_equipe(eid: int, dados: EquipeEdicaoIn, db: Session = Depends(get_db), _u=Depends(exigir_admin)):
+    e = _equipe_ou_404(db, eid)
+    try:
+        equipes.editar(db, e, dados.nome, dados.descricao, dados.grupos)
+        if dados.ativa is not None:
+            equipes.ativar(db, e, dados.ativa)
+        db.commit()
+    except equipes.ConflitoEquipe as ex:
+        raise _conflito(db, ex)
+    return equipes.serializar(db, e)
+
+
+@router.delete("/equipes/{eid}")
+def excluir_equipe(eid: int, db: Session = Depends(get_db), _u=Depends(exigir_admin)):
+    e = _equipe_ou_404(db, eid)
+    equipes.excluir(db, e)
+    db.commit()
+    return {"ok": True}
+
+
+class EquipeIdsIn(BaseModel):
+    equipe_ids: list[int]
+
+
+@router.put("/usuarios/{uid}/equipes")
+def definir_equipes_do_supervisor(uid: int, dados: EquipeIdsIn, db: Session = Depends(get_db), _u=Depends(exigir_admin)):
+    u = db.get(Usuario, uid)
+    if not u:
+        raise HTTPException(404, "Usuário não encontrado")
+    if u.papel != "supervisor":
+        raise HTTPException(409, "Só supervisores têm equipes vinculadas.")
+    try:
+        ids = equipes.definir_do_supervisor(db, uid, dados.equipe_ids)
+        db.commit()
+    except equipes.ConflitoEquipe as ex:
+        raise _conflito(db, ex)
+    return {"id": uid, "equipe_ids": ids}
