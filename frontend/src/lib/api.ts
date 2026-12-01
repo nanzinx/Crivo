@@ -70,9 +70,25 @@ export type ScriptVersao = {
   criado_por: string | null;
   publicada_em: string | null;
   avaliacoes: number;
+  modelo_id: number | null;
+  modelo: { id: number; chave: string; nome: string } | null;
   secoes: ScriptSecao[];
 };
-export type ScriptVersaoResumo = Omit<ScriptVersao, "secoes" | "valor_divergencia">;
+export type ScriptVersaoResumo = Omit<ScriptVersao, "secoes" | "valor_divergencia" | "modelo">;
+/** Script por campanha/grupo (ex.: vendas, URA): cada um com suas versões. */
+export type ScriptModelo = {
+  id: number;
+  chave: string;
+  nome: string;
+  descricao: string | null;
+  ativo: boolean;
+  padrao: boolean;
+  versao_ativa: { id: number; numero: number } | null;
+  rascunho_id: number | null;
+  regras: number;
+};
+export type CampoRegraScript = "campanha" | "grupo" | "tipo_discagem";
+export type ScriptRegra = { id?: number; modelo_id?: number; campo: CampoRegraScript; campo_label?: string; valor: string; prioridade?: number };
 export type ScriptIn = {
   nome: string;
   valor_divergencia: number;
@@ -96,6 +112,8 @@ export type AvaliacaoCompleta = Avaliacao & {
   marcas: Marca[];
   eventos: { em: string; usuario: string | null; acao: string; detalhe: Record<string, unknown> | null }[];
   calculo: Calculo | null;
+  /** rascunho sem itens marcados: dá para trocar o script */
+  pode_trocar_script?: boolean;
   ciencia?: Ciencia | null;
   trava: { nome: string | null; ate: string | null; ativa: boolean; minha: boolean };
   desfechos: Record<Desfecho, string>;
@@ -623,10 +641,17 @@ export const api = {
   enviarRelatorio: (id: number) => post<Relatorio>(`/api/v1/relatorios/${id}/enviar`),
   notificacoes: () => get<Notificacoes>("/api/v1/notificacoes"),
   testarNotificacao: () => post<{ enviado: boolean; canais?: string[]; erros?: Record<string, string>; motivo?: string }>("/api/v1/notificacoes/teste"),
-  scriptAtivo: () => get<ScriptVersao>("/api/v1/scripts/ativo"),
-  scriptVersoes: () => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes"),
+  scriptAtivo: (modelo?: number | string) => get<ScriptVersao>("/api/v1/scripts/ativo", { modelo }),
+  scriptVersoes: (modelo?: number | string) => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes", { modelo }),
   scriptVersao: (id: number) => get<ScriptVersao>(`/api/v1/scripts/versoes/${id}`),
-  novoRascunhoScript: () => post<ScriptVersao>("/api/v1/scripts/versoes"),
+  novoRascunhoScript: (modeloId?: number) => enviarJson<ScriptVersao>("/api/v1/scripts/versoes", "POST", { modelo_id: modeloId ?? null }),
+  scriptModelos: () => get<ScriptModelo[]>("/api/v1/scripts/modelos"),
+  criarScriptModelo: (m: { chave: string; nome: string; descricao?: string | null }) => enviarJson<ScriptModelo>("/api/v1/scripts/modelos", "POST", m),
+  editarScriptModelo: (id: number, m: Partial<{ nome: string; descricao: string | null; ativo: boolean }>) =>
+    enviarJson<ScriptModelo>(`/api/v1/scripts/modelos/${id}`, "PATCH", m),
+  scriptRegras: (id: number) => get<ScriptRegra[]>(`/api/v1/scripts/modelos/${id}/regras`),
+  salvarScriptRegras: (id: number, regras: ScriptRegra[]) => enviarJson<ScriptRegra[]>(`/api/v1/scripts/modelos/${id}/regras`, "PUT", regras),
+  trocarScriptAvaliacao: (id: number, modeloId: number) => enviarJson<AvaliacaoCompleta>(`/api/v1/avaliacoes/${id}/script`, "PUT", { modelo_id: modeloId }),
   salvarScript: (id: number, s: ScriptIn) => enviarJson<ScriptVersao>(`/api/v1/scripts/versoes/${id}`, "PUT", s),
   publicarScript: (id: number) => post<ScriptVersao>(`/api/v1/scripts/versoes/${id}/publicar`),
   descartarScript: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/scripts/versoes/${id}`, "DELETE", {}),

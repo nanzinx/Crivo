@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Avaliacao, Call, Parametro, ScriptVersao, agora
+from ..models import Avaliacao, Call, Parametro, ScriptModelo, ScriptVersao, agora
 from ..services import avaliacoes, equipes, script, supervisao
 from .auth import escopo_equipe, exigir_papel
 
@@ -37,19 +37,119 @@ def _avaliacao(db: Session, aid: int, grupos: list[str] | None = None) -> Avalia
 
 
 # --------------------------------------------------------------------------- script
+def _modelo(db: Session, ref: str | int | None):
+    m = script.modelo(db, ref)
+    if m is None:
+        raise HTTPException(404, "Script não encontrado")
+    return m
+
+
+@router.get("/scripts/modelos")
+def script_modelos(db: Session = Depends(get_db)):
+    """Modelos de script (padrão primeiro), com a versão ativa e o rascunho de cada um."""
+    return [script.serializar_modelo(db, m) for m in script.modelos(db)]
+
+
+class ModeloIn(BaseModel):
+    chave: str = Field(min_length=2, max_length=40)
+    nome: str = Field(min_length=1, max_length=120)
+    descricao: str | None = None
+
+    @field_validator("chave")
+    @classmethod
+    def _chave(cls, v):
+        v = v.strip().lower()
+        if not script.CHAVE_RE.match(v):
+            raise ValueError("A chave usa só letras minúsculas, números, - e _ (2 a 40 caracteres).")
+        return v
+
+
+class ModeloPatch(BaseModel):
+    nome: str | None = Field(None, min_length=1, max_length=120)
+    descricao: str | None = None
+    ativo: bool | None = None
+
+
+@router.post("/scripts/modelos")
+def script_criar_modelo(dados: ModeloIn, db: Session = Depends(get_db), _u=Depends(so_admin)):
+    if db.scalars(select(ScriptModelo).where(ScriptModelo.chave == dados.chave)).first():
+        raise HTTPException(409, f"Já existe um script com a chave “{dados.chave}”.")
+    m = ScriptModelo(chave=dados.chave, nome=dados.nome.strip(), descricao=(dados.descricao or "").strip() or None,
+                     ativo=True)
+    db.add(m)
+    db.commit()
+    return script.serializar_modelo(db, m)
+
+
+@router.patch("/scripts/modelos/{mid}")
+def script_editar_modelo(mid: int, dados: ModeloPatch, db: Session = Depends(get_db), _u=Depends(so_admin)):
+    m = _modelo(db, mid)
+    corpo = dados.model_dump(exclude_unset=True)
+    if corpo.get("ativo") is False and m.chave == script.PADRAO:
+        raise HTTPException(409, "O script padrão não pode ser desativado: ele vale quando nenhuma regra se aplica.")
+    if corpo.get("nome"):
+        m.nome = corpo["nome"].strip()
+    if "descricao" in corpo:
+        m.descricao = (corpo["descricao"] or "").strip() or None
+    if corpo.get("ativo") is not None:
+        m.ativo = corpo["ativo"]
+    db.commit()
+    return script.serializar_modelo(db, m)
+
+
+class RegraIn(BaseModel):
+    campo: str
+    valor: str = Field(min_length=1, max_length=128)
+    prioridade: int = 0
+
+    @field_validator("campo")
+    @classmethod
+    def _campo(cls, v):
+        if v not in script.CAMPOS_REGRA:
+            raise ValueError("Campo deve ser campanha, grupo ou tipo_discagem.")
+        return v
+
+
+@router.get("/scripts/modelos/{mid}/regras")
+def script_regras(mid: int, db: Session = Depends(get_db), _u=Depends(so_admin)):
+    m = _modelo(db, mid)
+    return [script.serializar_regra(r) for r in script.regras(db, m.id)]
+
+
+@router.put("/scripts/modelos/{mid}/regras")
+def script_definir_regras(mid: int, dados: list[RegraIn], db: Session = Depends(get_db), _u=Depends(so_admin)):
+    """Substitui a lista de regras do modelo (campanha, grupo ou tipo de discagem -> este script)."""
+    m = _modelo(db, mid)
+    try:
+        rs = script.definir_regras(db, m, [r.model_dump() for r in dados])
+    except script.RegraConflito as e:
+        db.rollback()
+        raise HTTPException(409, str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e))
+    db.commit()
+    return [script.serializar_regra(r) for r in rs]
+
+
 @router.get("/scripts/ativo")
-def script_ativo(db: Session = Depends(get_db)):
-    v = script.ativo(db)
+def script_ativo(modelo: str | None = None, db: Session = Depends(get_db)):
+    """Versão ativa do script (`modelo` = id ou chave; sem ele, o padrão)."""
+    m = _modelo(db, modelo)
+    v = script.ativo(db, m.id)
     if not v:
-        raise HTTPException(404, "Nenhum script ativo")
+        raise HTTPException(404, f"O script “{m.nome}” ainda não tem versão publicada")
     return script.serializar(db, v)
 
 
 @router.get("/scripts/versoes")
-def script_versoes(db: Session = Depends(get_db)):
-    vs = db.scalars(select(ScriptVersao).order_by(ScriptVersao.numero.desc())).all()
-    return [{"id": v.id, "nome": v.nome, "numero": v.numero, "status": v.status, "criado_por": v.criado_por,
-             "criado_em": v.criado_em.isoformat() if v.criado_em else None,
+def script_versoes(modelo: str | None = None, db: Session = Depends(get_db)):
+    stmt = select(ScriptVersao)
+    if modelo:
+        stmt = stmt.where(ScriptVersao.modelo_id == _modelo(db, modelo).id)
+    vs = db.scalars(stmt.order_by(ScriptVersao.modelo_id, ScriptVersao.numero.desc())).all()
+    return [{"id": v.id, "nome": v.nome, "numero": v.numero, "status": v.status, "modelo_id": v.modelo_id,
+             "criado_por": v.criado_por, "criado_em": v.criado_em.isoformat() if v.criado_em else None,
              "publicada_em": v.publicada_em.isoformat() if v.publicada_em else None,
              "avaliacoes": script.em_uso(db, v.id)} for v in vs]
 
@@ -62,13 +162,20 @@ def script_versao(vid: int, db: Session = Depends(get_db)):
     return script.serializar(db, v)
 
 
+class NovoRascunhoIn(BaseModel):
+    modelo_id: int | None = None
+
+
 @router.post("/scripts/versoes")
-def script_novo_rascunho(request: Request, db: Session = Depends(get_db), _u=Depends(so_admin)):
-    """Nova versão em rascunho, copiando a ativa. Se já existe um rascunho, devolve ele."""
-    rasc = db.scalars(select(ScriptVersao).where(ScriptVersao.status == "rascunho")).first()
+def script_novo_rascunho(request: Request, dados: NovoRascunhoIn | None = None, db: Session = Depends(get_db),
+                         _u=Depends(so_admin)):
+    """Nova versão em rascunho do modelo (padrão se não vier), copiando a ativa. Se já há rascunho, devolve ele."""
+    m = _modelo(db, dados.modelo_id if dados else None)
+    rasc = db.scalars(select(ScriptVersao).where(ScriptVersao.status == "rascunho",
+                                                 ScriptVersao.modelo_id == m.id)).first()
     if not rasc:
         u = _usuario(request)
-        rasc = script.novo_rascunho(db, script.ativo(db), u.nome if u else "Acesso local")
+        rasc = script.novo_rascunho(db, script.ativo(db, m.id), u.nome if u else "Acesso local", m)
         db.commit()
     return script.serializar(db, rasc)
 
@@ -312,6 +419,17 @@ def nao_avaliavel(aid: int, dados: MotivoIn, request: Request, db: Session = Dep
 @router.post("/avaliacoes/{aid}/reabrir")
 def reabrir(aid: int, dados: MotivoIn, request: Request, db: Session = Depends(get_db), _u=Depends(monitoria)):
     return _acao(db, _avaliacao(db, aid), request, avaliacoes.reabrir, dados.motivo)
+
+
+class TrocarScriptIn(BaseModel):
+    modelo_id: int
+
+
+@router.put("/avaliacoes/{aid}/script")
+def trocar_script(aid: int, dados: TrocarScriptIn, request: Request, db: Session = Depends(get_db),
+                  _u=Depends(monitoria)):
+    """Troca o script de um rascunho que ainda não tem itens marcados (senão 409)."""
+    return _acao(db, _avaliacao(db, aid), request, avaliacoes.trocar_script, dados.modelo_id)
 
 
 @router.delete("/avaliacoes/{aid}/trava")

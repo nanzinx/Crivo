@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { MetasConfig } from "@/components/configuracao/metas";
 import { ParametrosConfig } from "@/components/configuracao/parametros";
+import { ScriptsConfig } from "@/components/configuracao/scripts";
 import { TabulacoesConfig } from "@/components/configuracao/tabulacoes";
 import { SoPara } from "@/components/so-para";
 import { Skeleton } from "@/components/ui/primitives";
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
 const ABAS = [
   { id: "metas", label: "Metas" },
   { id: "tabulacoes", label: "Tabulações" },
+  { id: "scripts", label: "Scripts por campanha" },
   { id: "parametros", label: "Parâmetros" },
 ] as const;
 type AbaId = (typeof ABAS)[number]["id"];
@@ -62,6 +64,7 @@ function Conteudo() {
 
       {aba === "metas" && <MetasConfig />}
       {aba === "tabulacoes" && <TabulacoesConfig />}
+      {aba === "scripts" && <ScriptsConfig />}
       {aba === "parametros" && <ParametrosConfig />}
     </div>
   );

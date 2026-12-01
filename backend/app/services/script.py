@@ -1,14 +1,27 @@
-"""Script de vendas versionado: seed (transcrição do PDF), leitura, edição de rascunho e publicação.
+"""Scripts versionados por modelo: seed (transcrição do PDF), leitura, edição de rascunho e publicação.
 
+Há vários modelos de script (ex.: vendas, URA); cada um tem suas versões, numeradas à parte, e só uma versão
+ativa. A ligação usa o modelo da regra que casar com ela (campanha > grupo > tipo de discagem) ou o `padrao`.
 A avaliação guarda a versão do script com que foi feita: editar o script cria uma versão nova e não
-muda avaliações antigas. Só uma versão fica ativa; versão já usada em avaliação não pode ser editada.
+muda avaliações antigas. Versão já usada em avaliação não pode ser editada.
 """
+import re
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Avaliacao, ScriptItem, ScriptSecao, ScriptVersao, agora
+from ..models import Avaliacao, Call, ScriptItem, ScriptModelo, ScriptRegra, ScriptSecao, ScriptVersao, agora
 
 APLICABILIDADES = {"sempre": "Sempre", "venda": "Só se houve venda", "recusa": "Só se houve recusa"}
+PADRAO = "padrao"
+PADRAO_NOME = "Script de vendas"
+# campo da regra -> rótulo; a ordem é a precedência (campanha vence grupo, que vence tipo de discagem)
+CAMPOS_REGRA = {"campanha": "Campanha", "grupo": "Grupo", "tipo_discagem": "Tipo de discagem"}
+CHAVE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,39}$")
+
+
+class RegraConflito(Exception):
+    """A regra (campo, valor) já aponta para outro modelo (vira HTTP 409)."""
 
 # Transcrição do PDF "2 SCRIPT PARA LEITURA DURANTE" (BenConsig). Os campos entre colchetes são variáveis.
 # (texto, orientacao, critico)
@@ -61,12 +74,24 @@ SEED: list[dict] = [
 ]
 
 
+def garantir_padrao(db: Session) -> ScriptModelo:
+    """Modelo `padrao` ("Script de vendas"): o que vale quando nenhuma regra casa com a ligação."""
+    m = db.scalars(select(ScriptModelo).where(ScriptModelo.chave == PADRAO)).first()
+    if m is None:
+        m = ScriptModelo(chave=PADRAO, nome=PADRAO_NOME, ativo=True,
+                         descricao="Usado quando nenhuma regra de campanha, grupo ou tipo de discagem se aplica.")
+        db.add(m)
+        db.flush()
+    return m
+
+
 def seed_se_vazio(db: Session) -> ScriptVersao | None:
-    """Cria a versão 1 (ativa) a partir da transcrição do PDF, se ainda não há nenhum script."""
+    """Cria o modelo padrão e a versão 1 (ativa) dele a partir da transcrição do PDF, se ainda não há script."""
     if db.scalar(select(func.count(ScriptVersao.id))):
         return None
+    m = garantir_padrao(db)
     v = ScriptVersao(nome="Script BenConsig (PDF “Script para leitura durante”)", numero=1, status="ativa",
-                     criado_por="Sistema", publicada_em=agora())
+                     modelo_id=m.id, criado_por="Sistema", publicada_em=agora())
     db.add(v)
     db.flush()
     _gravar_estrutura(db, v, [{"titulo": s["titulo"], "aplicabilidade": s["aplicabilidade"],
@@ -75,9 +100,97 @@ def seed_se_vazio(db: Session) -> ScriptVersao | None:
     return v
 
 
-def ativo(db: Session) -> ScriptVersao | None:
-    return db.scalars(select(ScriptVersao).where(ScriptVersao.status == "ativa")
+def _do_modelo(modelo_id: int | None):
+    return ScriptVersao.modelo_id == modelo_id if modelo_id is not None else ScriptVersao.modelo_id.is_(None)
+
+
+def ativo(db: Session, modelo_id: int | None = None) -> ScriptVersao | None:
+    """Versão ativa do modelo (None = modelo padrão)."""
+    if modelo_id is None:
+        modelo_id = garantir_padrao(db).id
+    return db.scalars(select(ScriptVersao).where(ScriptVersao.status == "ativa", _do_modelo(modelo_id))
                       .order_by(ScriptVersao.numero.desc())).first()
+
+
+def modelo(db: Session, ref: int | str | None) -> ScriptModelo | None:
+    """Modelo pelo id ou pela chave (None = padrão)."""
+    if ref is None or ref == "":
+        return garantir_padrao(db)
+    if isinstance(ref, int) or str(ref).isdigit():
+        return db.get(ScriptModelo, int(ref))
+    return db.scalars(select(ScriptModelo).where(ScriptModelo.chave == str(ref))).first()
+
+
+def valor_da_ligacao(call: Call, campo: str) -> str | None:
+    v = {"campanha": call.id_campanha, "grupo": call.grupo_origem, "tipo_discagem": call.tipo_discagem}.get(campo)
+    return str(v).strip() if v not in (None, "") else None
+
+
+def resolver_modelo(db: Session, call: Call) -> ScriptModelo:
+    """Modelo de script da ligação: regra por campanha > grupo > tipo de discagem > padrão.
+
+    Regra que aponta para modelo inativo é ignorada (segue para o próximo critério).
+    """
+    for campo in CAMPOS_REGRA:
+        valor = valor_da_ligacao(call, campo)
+        if valor is None:
+            continue
+        m = db.scalars(select(ScriptModelo).join(ScriptRegra, ScriptRegra.modelo_id == ScriptModelo.id)
+                       .where(ScriptRegra.campo == campo, ScriptRegra.valor == valor, ScriptModelo.ativo.is_(True))
+                       .order_by(ScriptRegra.prioridade.desc(), ScriptRegra.id)).first()
+        if m is not None:
+            return m
+    return garantir_padrao(db)
+
+
+def regras(db: Session, modelo_id: int) -> list[ScriptRegra]:
+    ordem = {c: i for i, c in enumerate(CAMPOS_REGRA)}
+    rs = db.scalars(select(ScriptRegra).where(ScriptRegra.modelo_id == modelo_id)).all()
+    return sorted(rs, key=lambda r: (ordem.get(r.campo, 9), -r.prioridade, r.valor))
+
+
+def definir_regras(db: Session, m: ScriptModelo, novas: list[dict]) -> list[ScriptRegra]:
+    """Substitui as regras do modelo. Campo/valor já usado por outro modelo -> RegraConflito."""
+    vistos: dict[tuple[str, str], dict] = {}
+    for r in novas:
+        campo, valor = r["campo"], str(r["valor"]).strip()
+        if campo not in CAMPOS_REGRA:
+            raise ValueError(f"Campo inválido: {campo}. Use campanha, grupo ou tipo_discagem.")
+        if not valor:
+            raise ValueError("Informe o valor da regra.")
+        vistos[(campo, valor)] = {"campo": campo, "valor": valor[:128], "prioridade": int(r.get("prioridade") or 0)}
+    for (campo, valor) in vistos:
+        outra = db.scalars(select(ScriptRegra).where(ScriptRegra.campo == campo, ScriptRegra.valor == valor,
+                                                     ScriptRegra.modelo_id != m.id)).first()
+        if outra is not None:
+            dono = db.get(ScriptModelo, outra.modelo_id)
+            raise RegraConflito(f"{CAMPOS_REGRA[campo]} “{valor}” já usa o script “{dono.nome if dono else '?'}”.")
+    db.query(ScriptRegra).filter(ScriptRegra.modelo_id == m.id).delete(synchronize_session=False)
+    db.flush()
+    for r in vistos.values():
+        db.add(ScriptRegra(modelo_id=m.id, **r))
+    db.flush()
+    return regras(db, m.id)
+
+
+def serializar_regra(r: ScriptRegra) -> dict:
+    return {"id": r.id, "modelo_id": r.modelo_id, "campo": r.campo, "campo_label": CAMPOS_REGRA.get(r.campo, r.campo),
+            "valor": r.valor, "prioridade": r.prioridade}
+
+
+def serializar_modelo(db: Session, m: ScriptModelo) -> dict:
+    v = ativo(db, m.id)
+    rasc = db.scalars(select(ScriptVersao).where(ScriptVersao.status == "rascunho", _do_modelo(m.id))).first()
+    n_regras = db.scalar(select(func.count(ScriptRegra.id)).where(ScriptRegra.modelo_id == m.id)) or 0
+    return {"id": m.id, "chave": m.chave, "nome": m.nome, "descricao": m.descricao, "ativo": bool(m.ativo),
+            "padrao": m.chave == PADRAO, "versao_ativa": {"id": v.id, "numero": v.numero} if v else None,
+            "rascunho_id": rasc.id if rasc else None, "regras": n_regras}
+
+
+def modelos(db: Session) -> list[ScriptModelo]:
+    garantir_padrao(db)
+    ms = db.scalars(select(ScriptModelo)).all()
+    return sorted(ms, key=lambda m: (m.chave != PADRAO, m.nome.lower()))
 
 
 def secoes_e_itens(db: Session, versao_id: int) -> list[tuple[ScriptSecao, list[ScriptItem]]]:
@@ -97,8 +210,10 @@ def em_uso(db: Session, versao_id: int) -> int:
 
 
 def serializar(db: Session, v: ScriptVersao) -> dict:
+    m = db.get(ScriptModelo, v.modelo_id) if v.modelo_id else None
     return {
-        "id": v.id, "nome": v.nome, "numero": v.numero, "status": v.status,
+        "id": v.id, "nome": v.nome, "numero": v.numero, "status": v.status, "modelo_id": v.modelo_id,
+        "modelo": {"id": m.id, "chave": m.chave, "nome": m.nome} if m else None,
         "valor_divergencia": v.valor_divergencia, "criado_em": v.criado_em.isoformat() if v.criado_em else None,
         "criado_por": v.criado_por, "publicada_em": v.publicada_em.isoformat() if v.publicada_em else None,
         "avaliacoes": em_uso(db, v.id),
@@ -123,10 +238,16 @@ def _gravar_estrutura(db: Session, v: ScriptVersao, secoes: list[dict]) -> None:
     db.flush()
 
 
-def novo_rascunho(db: Session, base: ScriptVersao | None, autor: str | None) -> ScriptVersao:
-    """Nova versão em rascunho, copiando a estrutura da versão base (normalmente a ativa)."""
-    numero = (db.scalar(select(func.max(ScriptVersao.numero))) or 0) + 1
-    v = ScriptVersao(nome=base.nome if base else "Novo script", numero=numero, status="rascunho",
+def novo_rascunho(db: Session, base: ScriptVersao | None, autor: str | None,
+                  modelo: ScriptModelo | None = None) -> ScriptVersao:
+    """Nova versão em rascunho do modelo, copiando a estrutura da versão base (normalmente a ativa).
+
+    A numeração é por modelo. Sem modelo: o da versão base, ou o padrão.
+    """
+    modelo_id = modelo.id if modelo else (base.modelo_id if base and base.modelo_id else garantir_padrao(db).id)
+    numero = (db.scalar(select(func.max(ScriptVersao.numero)).where(_do_modelo(modelo_id))) or 0) + 1
+    nome = base.nome if base else (modelo.nome if modelo else "Novo script")
+    v = ScriptVersao(nome=nome, numero=numero, status="rascunho", modelo_id=modelo_id,
                      valor_divergencia=base.valor_divergencia if base else 0.5, criado_por=autor)
     db.add(v)
     db.flush()
@@ -147,6 +268,8 @@ def substituir_estrutura(db: Session, v: ScriptVersao, nome: str, valor_divergen
 
 
 def publicar(db: Session, v: ScriptVersao) -> None:
-    for outra in db.scalars(select(ScriptVersao).where(ScriptVersao.status == "ativa", ScriptVersao.id != v.id)).all():
+    """Ativa a versão e arquiva a que estava ativa no mesmo modelo (os outros modelos não mudam)."""
+    for outra in db.scalars(select(ScriptVersao).where(ScriptVersao.status == "ativa", ScriptVersao.id != v.id,
+                                                       _do_modelo(v.modelo_id))).all():
         outra.status = "arquivada"
     v.status, v.publicada_em = "ativa", agora()

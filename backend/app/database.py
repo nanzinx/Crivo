@@ -133,7 +133,21 @@ def _001_monitoria_humana(eng: Engine) -> None:
         pipeline.recalcular(db)
 
 
-MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana)]
+def _003_script_modelos(eng: Engine) -> None:
+    """Scripts por campanha/grupo: cria o modelo `padrao` ("Script de vendas") e põe nele as versões sem modelo.
+
+    Independe das outras migrações (só usa script_modelos e script_versoes).
+    """
+    from .services import script
+
+    with Session(bind=eng, autoflush=False, expire_on_commit=False) as db:
+        m = script.garantir_padrao(db)
+        n = db.execute(text("UPDATE script_versoes SET modelo_id = :m WHERE modelo_id IS NULL"), {"m": m.id}).rowcount
+        db.commit()
+    log.info("migração scripts por modelo: %d versões associadas ao modelo padrão", n or 0)
+
+
+MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana), ("003_script_modelos", _003_script_modelos)]
 
 
 def migrar_dados(eng: Engine | None = None) -> list[str]:
