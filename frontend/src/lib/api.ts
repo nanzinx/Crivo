@@ -352,7 +352,6 @@ export type Saude = {
   eventos: Record<string, Evento>;
   erros_recentes: { id: number; id_ligacao: number | null; data_ligacao: string | null; erro: string | null; operador_nome: string | null }[];
   aguardando_avaliacao: number;
-  tabulacoes_pendentes: number;
   alertas: { nivel: "critico" | "atencao"; titulo: string; mensagem: string }[];
 };
 
@@ -417,6 +416,21 @@ export type ResultadoIn = {
 };
 
 export type TipoTabulacao = "resultado" | "nao_tabulado" | "ignorar";
+
+export type MetaCfg = {
+  chave: string;
+  rotulo: string;
+  unidade: string;
+  sentido: "max" | "min";
+  padrao: number;
+  faixa_atencao_pct: number;
+  minimo: number;
+  maximo: number;
+  so_parametro: boolean;
+  /** null = usando o padrão */
+  global: number | null;
+  equipes: Record<string, number>;
+};
 
 export type RegraTabulacao = {
   tipo: TipoTabulacao;
@@ -591,6 +605,12 @@ export const api = {
   tabulacoes: () => get<TabulacoesResp>("/api/v1/tabulacoes"),
   salvarTabulacao: (id: number, regra: RegraTabulacao) =>
     enviarJson<{ tabulacao: Tabulacao; recalculadas: number; mudaram: number }>(`/api/v1/tabulacoes/${id}`, "PUT", regra),
+  reaplicarSugestoes: () =>
+    post<{ analisadas: number; alteradas: number; recalculadas: number; mudaram: number }>("/api/v1/tabulacoes/reaplicar-sugestoes"),
+  metas: () => get<{ metas: MetaCfg[] }>("/api/v1/config/metas"),
+  salvarMeta: (m: { chave: string; grupo?: string | null; valor: number }) => enviarJson<{ metas: MetaCfg[] }>("/api/v1/config/metas", "PUT", m),
+  restaurarMeta: (chave: string, grupo?: string) =>
+    enviarJson<{ metas: MetaCfg[] }>(`/api/v1/config/metas/${encodeURIComponent(chave)}${grupo ? `?grupo=${encodeURIComponent(grupo)}` : ""}`, "DELETE", {}),
   importarTabulacoes: (arquivo: File) => {
     const fd = new FormData();
     fd.append("arquivo", arquivo);

@@ -50,6 +50,8 @@ def exigir_papel(*papeis: str, mensagem: str | None = None):
 
 
 exigir_admin = exigir_papel("admin", mensagem="Só administradores gerenciam usuários.")
+# Metas, modelo de tabulação e parâmetros (tela Configuração): só o administrador altera.
+exigir_configuracao = exigir_papel("admin", mensagem="Só administradores alteram a configuração.")
 # Alertas, relatórios e Saúde do sistema: administrador (e leitura, que só consulta). Supervisor e monitora usam /notificacoes.
 exigir_sistema = exigir_papel("admin", "leitura", mensagem="Alertas e Saúde do sistema são só para administradores.")
 

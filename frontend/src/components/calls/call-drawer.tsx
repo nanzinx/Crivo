@@ -93,7 +93,7 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({ queryKey: ["call", id], queryFn: () => api.call(id) });
   const [showRaw, setShowRaw] = useState(false);
-  const { podeEditar } = useAuth();
+  const { podeEditar, admin } = useAuth();
   const baixar = useMutation({
     mutationFn: () => api.baixarAudioDeNovo(id),
     onSuccess: (r) => {
@@ -192,11 +192,11 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
                     <b className="font-semibold">Divergência</b> <GravidadePill g={c.divergencia_gravidade} />
                   </p>
                   <p>{c.divergencia_detalhe}</p>
-                  {c.tabulacao_confirmada === false && (
+                  {admin && c.tabulacao_confirmada === false && (
                     <p className="text-ink-muted">
-                      O significado desta tabulação ainda é só uma sugestão do sistema.{" "}
-                      <Link href="/tabulacoes" className="font-medium text-brand-ink underline">
-                        Confirmar em Modelo de tabulação
+                      O significado desta tabulação é a sugestão do sistema.{" "}
+                      <Link href="/configuracao?aba=tabulacoes" className="font-medium text-brand-ink underline">
+                        Ajustar em Configuração
                       </Link>
                     </p>
                   )}

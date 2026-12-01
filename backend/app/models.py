@@ -229,6 +229,23 @@ class Parametro(Base):
     atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class Meta(Base):
+    """Meta/limite configurável pelo administrador. `grupo` vazio = meta global; preenchido = meta da equipe.
+
+    O grupo vazio é "" (e não NULL) para a unicidade (chave, grupo) valer também no PostgreSQL.
+    """
+
+    __tablename__ = "metas"
+    __table_args__ = (UniqueConstraint("chave", "grupo", name="uq_meta_chave_grupo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40))
+    grupo: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    valor: Mapped[float] = mapped_column(Float)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime, default=agora)
+    atualizado_por: Mapped[str | None] = mapped_column(String(120))
+
+
 class SchemaMigracao(Base):
     """Migrações de dados já aplicadas (database.migrar_dados): cada uma roda uma única vez."""
 

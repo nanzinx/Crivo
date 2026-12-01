@@ -15,6 +15,7 @@ from ..models import Call, Tabulacao, agora
 from ..services import pipeline, tabulacoes
 from ..services.local_ingestor import _decode, _delim
 from ..taxonomy import CATEGORIES, label_cat, label_sub
+from .auth import exigir_configuracao
 
 router = APIRouter(prefix="/api/v1/tabulacoes", tags=["tabulacoes"])
 
@@ -107,7 +108,7 @@ def _aplicar(row: Tabulacao, r: RegraIn) -> bool:
     return mudou_nao_ligar
 
 
-@router.put("/{tab_id}")
+@router.put("/{tab_id}", dependencies=[Depends(exigir_configuracao)])
 def editar(tab_id: int, regra: RegraIn, db: Session = Depends(get_db)):
     """Corrige/confirma o significado de uma tabulação e recalcula as ligações afetadas."""
     row = db.get(Tabulacao, tab_id)
@@ -117,6 +118,27 @@ def editar(tab_id: int, regra: RegraIn, db: Session = Depends(get_db)):
     db.commit()
     total, mudaram = pipeline.recalcular(db, {tab_id}, incluir_nao_ligar=mudou_nao_ligar)
     return {"tabulacao": _serializar(row, _stats(db).get(tab_id)), "recalculadas": total, "mudaram": mudaram}
+
+
+@router.post("/reaplicar-sugestoes", dependencies=[Depends(exigir_configuracao)])
+def reaplicar_sugestoes(db: Session = Depends(get_db)):
+    """Reaplica a sugestão automática às tabulações ainda não revisadas (confirmada=False), por exemplo depois
+    de melhorar as regras de `sugerir`. As revisadas pelo administrador não são tocadas. Só as ligações das
+    tabulações que mudaram são recalculadas."""
+    analisadas, alteradas, mudou_nao_ligar = 0, set(), False
+    for row in db.scalars(select(Tabulacao).where(Tabulacao.confirmada.is_(False))):
+        analisadas += 1
+        s = tabulacoes.sugerir(row.nome)
+        if (row.tipo, list(row.categorias or []), row.subcategoria, bool(row.nao_ligar)) == (
+                s.tipo, s.categorias, s.subcategoria, s.nao_ligar):
+            continue
+        mudou_nao_ligar |= bool(row.nao_ligar) != s.nao_ligar
+        row.tipo, row.categorias, row.subcategoria, row.nao_ligar = s.tipo, s.categorias, s.subcategoria, s.nao_ligar
+        row.atualizado_em = agora()
+        alteradas.add(row.id)
+    db.commit()
+    total, mudaram = pipeline.recalcular(db, alteradas, incluir_nao_ligar=mudou_nao_ligar) if alteradas else (0, 0)
+    return {"analisadas": analisadas, "alteradas": len(alteradas), "recalculadas": total, "mudaram": mudaram}
 
 
 # --------------------------------------------------------------------------- planilha
@@ -154,7 +176,7 @@ def _indices():
     return cats, subs, tipos
 
 
-@router.post("/importar")
+@router.post("/importar", dependencies=[Depends(exigir_configuracao)])
 async def importar(arquivo: UploadFile = File(...), db: Session = Depends(get_db)):
     """Importa o modelo de uma planilha CSV (colunas: tabulacao; tipo; categorias; subcategoria; nao_ligar;
     opcionalmente id_argus). Categorias e subcategorias podem vir pelo código ou pelo nome, várias separadas

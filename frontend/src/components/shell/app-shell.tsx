@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
-import { Activity, Bell, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListChecks, ListMusic, Moon, Sun, MonitorSmartphone } from "lucide-react";
+import { Activity, Bell, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListMusic, Moon, Settings2, Sun, MonitorSmartphone } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -25,9 +25,9 @@ const NAV: ItemNav[] = [
   { href: "/supervisao", label: "Supervisão", short: "Supervisão", icon: Users },
   { href: "/ponto", label: "Controle de ponto", short: "Ponto", icon: Clock },
   { href: "/script", label: "Script de vendas", short: "Script", icon: ScrollText, soDesktop: true },
-  { href: "/tabulacoes", label: "Modelo de tabulação", short: "Tabulação", icon: ListChecks, soDesktop: true },
   { href: "/alertas", label: "Alertas e relatórios", short: "Alertas", icon: BellRing, papeis: PAPEIS_SISTEMA },
   { href: "/saude", label: "Saúde do sistema", short: "Saúde", icon: Activity, soDesktop: true, papeis: PAPEIS_SISTEMA },
+  { href: "/configuracao", label: "Configuração", short: "Config", icon: Settings2, soDesktop: true, papeis: ["admin"] },
 ];
 
 export function Logo({ className }: { className?: string }) {
@@ -326,8 +326,6 @@ function Chrome({ children }: { children: ReactNode }) {
   const nav = NAV.filter((n) => !n.papeis || semLogin || (!!usuario && n.papeis.includes(usuario.papel)));
   const navMobile = nav.filter((n) => !n.soDesktop);
   // só administrador e leitura acessam saúde e alertas: para os demais, nem pergunta (evita 403 a cada intervalo)
-  const { data: saude } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 30_000, enabled: veSistema });
-  const pendentes = saude?.tabulacoes_pendentes ?? 0;
   const { data: al } = useQuery({ queryKey: ["alertas"], queryFn: api.alertas, refetchInterval: 60_000, enabled: veSistema });
   const abertos = al?.abertos.length ?? 0;
   const criticos = al?.abertos.some((a) => a.nivel === "critico") ?? false;
@@ -414,17 +412,6 @@ function Chrome({ children }: { children: ReactNode }) {
                   {abertos}
                 </span>
               )}
-              {href === "/tabulacoes" && pendentes > 0 && (
-                <span
-                  className={cn(
-                    "grid h-5 min-w-5 place-items-center rounded-full bg-warn px-1.5 text-[10px] font-bold text-[#0b0b0b]",
-                    recolhido ? "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9px]" : "relative ml-auto",
-                  )}
-                  title={`${pendentes} tabulação(ões) para confirmar`}
-                >
-                  {pendentes}
-                </span>
-              )}
             </Link>
           ))}
         </nav>
@@ -494,7 +481,6 @@ function Chrome({ children }: { children: ReactNode }) {
           >
             <span className="relative">
               <Icon className={cn("h-5 w-5", isActive(href) && "text-brand")} />
-              {href === "/tabulacoes" && pendentes > 0 && <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-warn" />}
               {href === "/alertas" && abertos > 0 && (
                 <span className={cn("absolute -right-1 -top-0.5 h-2 w-2 rounded-full", criticos ? "bg-critical" : "bg-warn")} />
               )}

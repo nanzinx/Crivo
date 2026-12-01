@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Alerta, Avaliacao, Call, PontoImportacao, PontoJornada, agora
-from . import avaliacoes, notificacoes, ponto
+from . import avaliacoes, metas, notificacoes, ponto
 
 log = logging.getLogger("alertas")
 
@@ -74,11 +74,12 @@ def _condicoes(db: Session, t: datetime) -> list[dict]:
         if n < settings.alerta_operador_min_ligacoes:
             continue
         critico = altas >= settings.alerta_operador_altas
-        if taxa < settings.alerta_operador_taxa and not critico:
+        grupo = _equipe(db, nome)
+        if taxa < metas.valor(db, "divergencia_max_pct", grupo) and not critico:  # meta da equipe > global > .env
             continue
         out.append({
             "chave": f"operador:{nome}", "tipo": "operador", "nivel": "critico" if critico else "atencao",
-            "grupo": _equipe(db, nome),
+            "grupo": grupo,
             "titulo": f"Divergência alta: {nome}", "valor": round(taxa, 1),
             "mensagem": (f"{nome}: {div} de {n} ligações avaliadas divergentes ({taxa:.0f}%), {altas} de gravidade "
                          f"alta, {_janela(settings.alerta_operador_horas)}."),
@@ -162,13 +163,17 @@ def _monitoria(db: Session, t: datetime) -> list[dict]:
                Call.data_ligacao <= t)
         .group_by(Call.operador_nome)).all()
     for nome, n, media in rows:
-        if n < settings.alerta_nota_min_avaliacoes or media is None or media >= settings.alerta_nota_minima:
+        if n < settings.alerta_nota_min_avaliacoes or media is None:
+            continue
+        grupo = _equipe(db, nome)
+        minima = metas.valor(db, "nota_minima", grupo)  # meta da equipe > global > .env
+        if media >= minima:
             continue
         out.append({
             "chave": f"aderencia:{nome}", "tipo": "aderencia", "nivel": "critico" if media < 50 else "atencao",
-            "grupo": _equipe(db, nome), "titulo": f"Nota baixa no script: {nome}", "valor": round(media, 1),
+            "grupo": grupo, "titulo": f"Nota baixa no script: {nome}", "valor": round(media, 1),
             "mensagem": (f"{nome}: nota média {media:.0f} em {n} avaliações da monitoria nos últimos "
-                         f"{settings.alerta_nota_dias} dias (mínimo esperado: {settings.alerta_nota_minima:.0f})."),
+                         f"{settings.alerta_nota_dias} dias (mínimo esperado: {minima:.0f})."),
             "link": _link("/supervisao", operador=nome),
         })
     # falha crítica (item crítico errado) avaliada nas últimas 24h
