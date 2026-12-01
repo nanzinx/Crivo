@@ -1,13 +1,14 @@
-from datetime import date
+from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import worker
 from ..database import get_db
-from ..models import Call
-from ..services import local_ingestor, pipeline, sincronizador, status
+from ..models import Call, agora
+from ..services import audio, equipes, local_ingestor, pipeline, sincronizador, status
+from .auth import escopo_equipe
 
 router = APIRouter(prefix="/api/v1/sync", tags=["sync"])
 
@@ -58,7 +59,7 @@ def sync_discadora_pasta(db: Session = Depends(get_db)):
 def sync_argus(data_inicio: date | None = None, data_fim: date | None = None, ultimos_minutos: int | None = None):
     """Polling/backfill via /report/ligacoesdetalhadas (janelas de até 7 dias por consulta).
 
-    As ligações novas entram na fila de download da gravação e depois na fila de avaliação."""
+    As ligações entram direto na fila de avaliação; a gravação é baixada do Argus quando alguém ouve ou avalia."""
     res = sincronizador.sincronizar(ultimos_minutos, data_inicio, data_fim)
     if not res["ok"]:
         code = 400 if "ARGUS_CAMPAIGN_IDS" in res.get("erro", "") else 502
@@ -105,21 +106,30 @@ def sync_ponto(data: date, pausas: bool = True, db: Session = Depends(get_db)):
 
 
 @router.post("/process")
-def baixar_pendentes(limit: int | None = 500, db: Session = Depends(get_db)):
-    """Põe na fila de download as ligações sem gravação ainda (pendentes ou com erro no download)."""
-    from ..services import avaliacoes
+def tentar_falhas_de_novo(request: Request, horas: int = Query(24, ge=1, le=24 * 30), limit: int = Query(500, ge=1, le=5000),
+                          db: Session = Depends(get_db)):
+    """Tenta de novo baixar as gravações cujo download falhou nas últimas `horas` (rede, token, Argus fora do ar).
 
-    ids = db.scalars(select(Call.id).where(Call.status.in_((avaliacoes.PENDENTE, avaliacoes.ERRO)))
-                     .order_by(Call.id.desc()).limit(limit)).all()
-    return {"enfileiradas": sum(worker.enqueue(i) for i in ids)}
+    Não baixa as demais: a gravação é buscada no Argus sob demanda (ouvir, avaliar, .zip)."""
+    u = getattr(request.state, "usuario", None)
+    calls = db.scalars(select(Call).where(Call.audio_status == audio.FALHOU, Call.audio_erro_em >= agora() - timedelta(hours=horas))
+                       .order_by(Call.audio_erro_em.desc()).limit(limit)).all()
+    n = sum(worker.enqueue(c.id, motivo="tentar_de_novo", usuario_id=u.id if u else None, usuario_nome=u.nome if u else None)
+            for c in calls if audio.baixavel(c))
+    return {"enfileiradas": n}
 
 
 @router.post("/reprocess/{call_id}")
-def reprocess(call_id: int, db: Session = Depends(get_db)):
-    """Baixa a gravação da ligação de novo (ex.: arquivo corrompido ou falha no download). Não desfaz a avaliação."""
-    if not db.get(Call, call_id):
+def reprocess(call_id: int, request: Request, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+    """Baixa a gravação de novo do Argus (ex.: arquivo corrompido ou falha no download). Não desfaz a avaliação."""
+    c = db.get(Call, call_id)
+    if not c or not equipes.no_escopo(c, grupos):
         raise HTTPException(404, "Ligação não encontrada")
-    return {"enfileirada": worker.enqueue(call_id, force=True)}
+    if not audio.baixavel(c):
+        raise HTTPException(409, "Esta ligação não tem gravação no Argus para baixar de novo.")
+    u = getattr(request.state, "usuario", None)
+    return {"enfileirada": worker.enqueue(c.id, force=True, motivo="reprocessar", usuario_id=u.id if u else None,
+                                          usuario_nome=u.nome if u else None)}
 
 
 @router.get("/status")

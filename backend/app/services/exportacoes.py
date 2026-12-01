@@ -14,7 +14,7 @@ from . import notificacoes, ponto
 from .planilha import (DATAHORA, DECIMAL, DURACAO, HORA, INTEIRO, PCT, AMBAR, AMBAR_SUAVE, Coluna, Destaque, Pasta,
                        seg, sim_nao)
 
-STATUS = {"pendente": "Aguardando gravação", "pendente_avaliacao": "Aguardando avaliação",
+STATUS = {"pendente": "Sem gravação", "pendente_avaliacao": "Aguardando avaliação",
           "em_avaliacao": "Em avaliação", "avaliada": "Avaliada", "nao_avaliavel": "Não avaliável",
           "erro": "Erro no download"}
 GRAVIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}

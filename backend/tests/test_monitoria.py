@@ -214,20 +214,21 @@ def test_duracao_do_audio_vem_do_mutagen(tmp_path):
     assert pipeline.duracao_audio(str(tmp_path / "nao_existe.mp3")) is None
 
 
-def test_baixar_gravacoes_pendentes(client, monkeypatch):
+def test_tentar_de_novo_as_falhas_das_ultimas_24h(client, monkeypatch):
+    from datetime import timedelta
+
     from app import worker
-    from app.database import SessionLocal
-    from app.models import Call
+    from app.models import agora
 
     fila = []
-    monkeypatch.setattr(worker, "enqueue", lambda cid, force=False: fila.append(cid) or True)
-    with SessionLocal() as db:
-        p = Call(id_ligacao=990001, status="pendente")
-        e = Call(id_ligacao=990002, status="erro")
-        ok = Call(id_ligacao=990003, status="avaliada")
-        db.add_all([p, e, ok])
-        db.commit()
-        ids = {p.id, e.id}
-        ok_id = ok.id
+    monkeypatch.setattr(worker, "enqueue", lambda cid, force=False, **kw: fila.append((cid, kw["motivo"])) or True)
+    argus = dict(origem="argus", id_campanha=7, caminho_audio=None)
+    recente = _call(id_ligacao=990001, audio_status="falhou", audio_erro="timeout", audio_erro_em=agora(), **argus)
+    antiga = _call(id_ligacao=990002, audio_status="falhou", audio_erro="timeout",
+                   audio_erro_em=agora() - timedelta(hours=30), **argus)
+    nunca = _call(id_ligacao=990003, audio_status="nao_baixado", **argus)
+    inexistente = _call(id_ligacao=990004, audio_status="indisponivel", audio_erro_em=agora(), **argus)
     r = client.post("/api/v1/sync/process").json()
-    assert ids <= set(fila) and ok_id not in fila and r["enfileiradas"] == len(fila)
+    ids = {cid for cid, _ in fila}
+    assert recente in ids and not ids & {antiga, nunca, inexistente}, "não baixa nada que não tenha falhado agora"
+    assert r["enfileiradas"] == len(fila) and all(m == "tentar_de_novo" for _, m in fila)

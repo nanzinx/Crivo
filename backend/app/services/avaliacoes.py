@@ -143,7 +143,7 @@ def iniciar(db: Session, call: Call, usuario: Usuario | None) -> Avaliacao:
 
     from . import audio
 
-    if not audio.tem_gravacao(call):
+    if call.status in (PENDENTE, ERRO) and not audio.tem_gravacao(call):
         raise Conflito("Esta ligação não tem gravação para avaliar.")
     a = db.get(Avaliacao, call.avaliacao_id) if call.avaliacao_id else None
     if a is not None and a.status != "rascunho":
