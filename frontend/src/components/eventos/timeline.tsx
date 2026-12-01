@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertOctagon, AlertTriangle, Ban, Info, PhoneCall } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Ban, Bot, Info, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +15,28 @@ export const GRAVIDADE_EVENTO = {
   atencao: { label: "Atenção", icon: AlertTriangle, ponto: "bg-warn/20 text-ink", pill: "bg-warn/15 text-ink" },
   critico: { label: "Crítico", icon: AlertOctagon, ponto: "bg-critical/10 text-critical", pill: "bg-critical/10 text-critical" },
 } as const;
+
+/** Unidade do valor/meta de cada tipo automático (sem unidade = só contagem, não mostra "valor × meta"). */
+const UNIDADE_EVENTO: Record<string, string> = {
+  atraso: "min",
+  pausa_excedida: "min",
+  tma_acima: "s",
+  tempo_reacao_alto: "s",
+  nota_baixa: "pts",
+  divergencia_tabulacao: "%",
+  ligacoes_curtas: "%",
+  mudas_excesso: "%",
+  baixo_volume: "ligações",
+};
+
+const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+/** "Valor 25 min · meta 10 min" dos apontamentos automáticos que têm meta; null quando não se aplica. */
+export function valorContraMeta(e: Pick<Apontamento, "tipo" | "valor" | "meta">): string | null {
+  const un = UNIDADE_EVENTO[e.tipo];
+  if (un === undefined || e.valor == null || e.meta == null) return null;
+  return `${num(e.valor)} ${un} · meta ${num(e.meta)} ${un}`;
+}
 
 /** AAAA-MM-DD -> dd/mm/aaaa (sem passar por fuso). */
 export const fmtData = (iso: string) => iso.split("-").reverse().join("/");
@@ -84,7 +106,9 @@ function ItemEvento({ e, ultimo, mostrarOperador }: { e: Apontamento; ultimo: bo
   const [anulando, setAnulando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const g = GRAVIDADE_EVENTO[e.gravidade] ?? GRAVIDADE_EVENTO.info;
-  const Icone = e.anulado ? Ban : g.icon;
+  const auto = e.origem === "automatico";
+  const Icone = e.anulado ? Ban : auto ? Bot : g.icon;
+  const vsMeta = auto ? valorContraMeta(e) : null;
   const anular = useMutation({
     mutationFn: () => api.anularEvento(e.id, motivo.trim()),
     onSuccess: () => {
@@ -107,7 +131,11 @@ function ItemEvento({ e, ultimo, mostrarOperador }: { e: Apontamento; ultimo: bo
           <span className={cn("text-sm font-medium", e.anulado && "text-ink-muted line-through")}>{e.titulo}</span>
           <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-2">{e.tipo_nome}</span>
           {!e.anulado && <GravidadeEventoPill g={e.gravidade} />}
-          {e.origem === "automatico" && <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] text-ink-muted">automático</span>}
+          {auto && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-[11px] text-ink-muted" title="Registrado pelo sistema a partir dos dados do dia">
+              <Bot className="h-3 w-3" /> automático
+            </span>
+          )}
           {e.anulado && <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-muted">anulado</span>}
         </div>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-ink-muted">
@@ -121,7 +149,8 @@ function ItemEvento({ e, ultimo, mostrarOperador }: { e: Apontamento; ultimo: bo
               {e.grupo && <span>({e.grupo})</span>}
             </>
           )}
-          {e.autor_nome && <>· por {e.autor_nome}</>}
+          {e.autor_nome && !auto && <>· por {e.autor_nome}</>}
+          {vsMeta && <span className="num font-medium text-ink-2">· {vsMeta}</span>}
         </p>
         {e.descricao && <p className={cn("mt-1 whitespace-pre-line text-sm text-ink-2", e.anulado && "text-ink-muted line-through")}>{e.descricao}</p>}
         {e.call_id && (

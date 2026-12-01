@@ -2,17 +2,18 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
+import { Bot, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
 import { Activity, Bell, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListMusic, Moon, Settings2, Sun, MonitorSmartphone } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
+import { fmtData, valorContraMeta } from "@/components/eventos/timeline";
 import { PlayerBar } from "@/components/player/player-bar";
 import { usePlayer } from "@/components/player/player-context";
 import { PAPEIS_SISTEMA } from "@/components/so-para";
-import { api, type Alerta, type Papel } from "@/lib/api";
+import { api, operadorUrl, type Alerta, type Apontamento, type Papel } from "@/lib/api";
 import { cn, fmtAgo } from "@/lib/utils";
 
 type ItemNav = { href: string; label: string; short: string; icon: typeof LayoutDashboard; soDesktop?: boolean; papeis?: Papel[] };
@@ -112,10 +113,11 @@ function LiveBadge({ compacto }: { compacto?: boolean }) {
 }
 
 const VISTAS = "bencrivo.notificacoes.vistas";
+const VISTAS_APONT = "bencrivo.notificacoes.apontamentos.vistos";
 
-function lerVistas(): number[] {
+function lerVistas(chave: string): number[] {
   try {
-    const v = JSON.parse(localStorage.getItem(VISTAS) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(chave) ?? "[]");
     return Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [];
   } catch {
     return []; // navegação privada ou valor estranho: tudo conta como novo
@@ -128,22 +130,32 @@ function Notificacoes({ compacto, lateral }: { compacto?: boolean; lateral?: boo
   const { data } = useQuery({ queryKey: ["notificacoes"], queryFn: api.notificacoes, refetchInterval: 60_000 });
   const [aberto, setAberto] = useState(false);
   const [vistas, setVistas] = useState<number[]>([]);
-  useEffect(() => setVistas(lerVistas()), []);
+  const [vistasApont, setVistasApont] = useState<number[]>([]);
+  useEffect(() => {
+    setVistas(lerVistas(VISTAS));
+    setVistasApont(lerVistas(VISTAS_APONT));
+  }, []);
   const itens = data?.itens ?? [];
+  const apontamentos = data?.apontamentos ?? [];
   const novas = itens.filter((a) => !vistas.includes(a.id));
-  const critica = novas.some((a) => a.nivel === "critico");
+  const novosApont = apontamentos.filter((a) => !vistasApont.includes(a.id));
+  const total = novas.length + novosApont.length;
+  const critica = novas.some((a) => a.nivel === "critico") || novosApont.length > 0; // os apontamentos do sino são sempre críticos
   const abrir = () => {
     setAberto((v) => !v);
-    if (!itens.length) return;
+    if (!itens.length && !apontamentos.length) return;
     const ids = itens.map((a) => a.id); // guarda só as atuais: a lista não cresce para sempre
+    const idsApont = apontamentos.map((a) => a.id);
     setVistas(ids);
+    setVistasApont(idsApont);
     try {
       localStorage.setItem(VISTAS, JSON.stringify(ids));
+      localStorage.setItem(VISTAS_APONT, JSON.stringify(idsApont));
     } catch {
       /* sem armazenamento: só não lembra */
     }
   };
-  const rotulo = novas.length ? `${novas.length} notificação(ões) nova(s)` : "Notificações";
+  const rotulo = total ? `${total} notificação(ões) nova(s)` : "Notificações";
   return (
     <div className="relative">
       <button
@@ -158,14 +170,14 @@ function Notificacoes({ compacto, lateral }: { compacto?: boolean; lateral?: boo
       >
         <span className="relative">
           <Bell className="h-[18px] w-[18px]" />
-          {novas.length > 0 && (
+          {total > 0 && (
             <span
               className={cn(
                 "absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold",
                 critica ? "bg-critical text-white" : "bg-warn text-[#0b0b0b]",
               )}
             >
-              {novas.length}
+              {total}
             </span>
           )}
         </span>
@@ -190,20 +202,56 @@ function Notificacoes({ compacto, lateral }: { compacto?: boolean; lateral?: boo
                   {usuario?.papel === "supervisor" ? "das suas equipes" : "alertas abertos"}
                 </span>
               </div>
-              {itens.length === 0 ? (
+              {itens.length === 0 && apontamentos.length === 0 ? (
                 <p className="px-2.5 py-4 text-center text-xs text-ink-muted">{data ? "Nenhum alerta aberto. Tudo certo." : "Carregando…"}</p>
               ) : (
-                <ul className="max-h-[60vh] overflow-y-auto">
-                  {itens.map((a) => (
-                    <ItemNotificacao key={a.id} a={a} fechar={() => setAberto(false)} />
-                  ))}
-                </ul>
+                <div className="max-h-[60vh] overflow-y-auto">
+                  {itens.length > 0 && (
+                    <ul>
+                      {itens.map((a) => (
+                        <ItemNotificacao key={a.id} a={a} fechar={() => setAberto(false)} />
+                      ))}
+                    </ul>
+                  )}
+                  {apontamentos.length > 0 && (
+                    <>
+                      <p className="px-2.5 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-ink-muted">Apontamentos críticos · 3 dias</p>
+                      <ul>
+                        {apontamentos.map((e) => (
+                          <ItemApontamento key={e.id} e={e} fechar={() => setAberto(false)} />
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
               )}
             </motion.div>
           </>
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+function ItemApontamento({ e, fechar }: { e: Apontamento; fechar: () => void }) {
+  const vsMeta = valorContraMeta(e);
+  return (
+    <li>
+      <Link href={operadorUrl(e.operador)} onClick={fechar} className="flex gap-2.5 rounded-lg px-2.5 py-2 hover:bg-raised">
+        <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-critical" aria-hidden />
+        <span className="min-w-0">
+          <span className="block font-medium leading-snug">{e.titulo}</span>
+          <span className="line-clamp-2 block text-xs text-ink-2">
+            {e.operador}
+            {vsMeta ? ` · ${vsMeta}` : ""}
+          </span>
+          <span className="block text-[11px] text-ink-muted">
+            {e.grupo ? `${e.grupo} · ` : ""}
+            {fmtData(e.data)}
+          </span>
+        </span>
+      </Link>
+    </li>
   );
 }
 
