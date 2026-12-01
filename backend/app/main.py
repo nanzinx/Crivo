@@ -70,6 +70,20 @@ async def _pasta_discadora():
         await asyncio.sleep(max(1, settings.discadora_csv_minutos) * 60)
 
 
+async def _limpar_audio():
+    """Apaga as gravações baixadas do Argus sem acesso há AUDIO_RETENCAO_HORAS (voltam a ser baixadas ao ouvir)."""
+    from .services import audio, status
+
+    await asyncio.sleep(60)  # deixa o servidor subir antes da primeira limpeza
+    while True:
+        try:
+            await asyncio.to_thread(audio.limpar)
+        except Exception as e:  # pragma: no cover
+            log.exception("limpeza de áudio")
+            status.registrar(status.LIMPEZA_AUDIO, False, f"{type(e).__name__}: {e}")
+        await asyncio.sleep(max(1, settings.audio_limpeza_minutos) * 60)
+
+
 def _ciclo_monitoramento() -> None:
     """Avalia os alertas e, na hora certa, gera e envia o relatório do dia."""
     from .database import SessionLocal
@@ -100,9 +114,11 @@ async def lifespan(app: FastAPI):
     monitor = asyncio.create_task(_monitorar())
     operacao = asyncio.create_task(_operacao_argus()) if settings.argus_token and settings.argus_ponto_automatico else None
     pasta = asyncio.create_task(_pasta_discadora())
+    limpeza = asyncio.create_task(_limpar_audio())
     yield
     monitor.cancel()
     pasta.cancel()
+    limpeza.cancel()
     if operacao:
         operacao.cancel()
     if task:

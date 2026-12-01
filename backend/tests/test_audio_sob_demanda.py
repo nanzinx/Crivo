@@ -2,9 +2,11 @@
 import base64
 import itertools
 import json
+import os
 import threading
 import time
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -16,8 +18,8 @@ from app.api import calls as calls_api
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import AudioDownload, Call, agora
-from app.services import argus_client, audio
+from app.models import Avaliacao, AudioDownload, Call, agora
+from app.services import analise_audio, argus_client, audio
 from helpers import criar, login
 
 _ids = itertools.count(1_200_000)
@@ -238,6 +240,137 @@ def test_reprocessar_baixa_de_novo_mesmo_no_disco(client, argus):
     assert [d.motivo for d in _downloads(cid)] == ["ouvir", "reprocessar"] and len(argus.chamadas) == 2
     sem = _call(id_campanha=None, origem="local", audio_status=None)
     assert client.post(f"/api/v1/sync/reprocess/{sem}").status_code == 409
+
+
+# --------------------------------------------------------------------------- limpeza (48 h desde o último acesso)
+def _envelhecer(cid: int, horas: float, arquivo_horas: float = 72) -> Path:
+    """Último acesso há `horas` e arquivo escrito há `arquivo_horas` (a limpeza não mexe no que acabou de chegar)."""
+    with SessionLocal() as db:
+        c = db.get(Call, cid)
+        c.audio_ultimo_acesso_em = agora() - timedelta(hours=horas)
+        db.commit()
+        p = Path(c.caminho_audio)
+    t = time.time() - arquivo_horas * 3600
+    os.utime(p, (t, t))
+    return p
+
+
+def _baixada(**kw) -> int:
+    cid = _call(**kw)
+    assert audio.baixar(cid, "ouvir") == "disponivel"
+    return cid
+
+
+def test_limpeza_conta_do_ultimo_acesso_e_a_analise_sobrevive(client, argus):
+    velha, nova = _baixada(), _baixada()
+    with SessionLocal() as db:
+        db.get(Call, velha).analise_audio = {"versao": analise_audio.VERSAO, "sugestao": {"codigo": "conversa"}}
+        db.commit()
+    p_velha, p_nova = _envelhecer(velha, 49), _envelhecer(nova, 47)
+    r = audio.limpar()
+    assert r["apagadas"] == 1 and r["bytes"] == 1000
+    assert not p_velha.exists() and p_nova.exists()
+    c = _ler(velha)
+    assert (c.audio_status, c.caminho_audio) == ("expirado", None) and c.audio_expirado_em
+    d = client.get(f"/api/v1/calls/{velha}/audio/estado").json()
+    assert d["estado"] == "expirado" and "48 h" in d["mensagem"] and d["expirado_em"]
+    assert _ler(nova).audio_status == "disponivel"
+
+    # expirada: ouvir baixa de novo do Argus, e a análise feita no primeiro download continua
+    client.get(f"/api/v1/calls/{velha}/audio/estado", params={"preparar": "true"})
+    assert _esperar(client, velha)["pronto"] and p_velha.exists()
+    c = _ler(velha)
+    assert c.analise_audio["sugestao"]["codigo"] == "conversa" and c.audio_expirado_em is None
+    ev = client.get("/api/v1/saude").json()["eventos"]["limpeza_audio"]
+    assert ev["ok"] and "sem uso" in ev["detalhe"]
+
+
+def test_limpeza_nunca_apaga_o_acervo_local(argus, tmp_path, monkeypatch):
+    acervo = tmp_path / "acervo"
+    acervo.mkdir()
+    local = acervo / "2025-01-01_100000_nr1_id1_11999990000_ANA.mp3"
+    local.write_bytes(b"ID3")
+    com_campanha = _call(caminho_audio=str(local), audio_status="disponivel")
+    _envelhecer(com_campanha, 500)
+    sem_campanha = _baixada()
+    with SessionLocal() as db:
+        db.get(Call, sem_campanha).id_campanha = None  # não haveria como baixar de novo
+        db.commit()
+    p_sem = _envelhecer(sem_campanha, 500)
+    assert audio.limpar()["apagadas"] == 0 and local.exists() and p_sem.exists()
+
+    # pastas sobrepostas: só sai o que tem nome de download do Argus
+    monkeypatch.setattr(settings, "recordings_dir", settings.argus_download_dir)
+    no_meio = Path(settings.argus_download_dir) / local.name
+    no_meio.write_bytes(b"ID3")
+    misturada = _call(caminho_audio=str(no_meio), audio_status="disponivel")
+    _envelhecer(misturada, 500)
+    baixada = _baixada()
+    p_baixada = _envelhecer(baixada, 500)
+    assert audio.limpar()["apagadas"] == 1 and no_meio.exists() and not p_baixada.exists()
+
+
+def test_limpeza_pula_quem_esta_usando(argus, monkeypatch):
+    avaliando, na_fila, recente, ouviu_agora = _baixada(), _baixada(), _baixada(), _baixada()
+    for cid in (avaliando, na_fila, ouviu_agora):
+        _envelhecer(cid, 60)
+    p_recente = _envelhecer(recente, 60, arquivo_horas=0.05)  # escrito há 3 min
+    with SessionLocal() as db:
+        db.add(Avaliacao(call_id=avaliando, status="rascunho", trava_nome="Ana", trava_ate=agora() + timedelta(minutes=5)))
+        db.commit()
+    original = worker.na_fila
+
+    def fila_falsa(cid):
+        if cid == ouviu_agora:  # alguém dá play bem na hora: o UPDATE condicional da limpeza perde
+            with SessionLocal() as db:
+                db.get(Call, cid).audio_ultimo_acesso_em = agora()
+                db.commit()
+        return agora() if cid == na_fila else original(cid)
+
+    monkeypatch.setattr(worker, "na_fila", fila_falsa)
+    r = audio.limpar()
+    assert r["apagadas"] == 0 and r["puladas"] == 4
+    assert all(_ler(c).audio_status == "disponivel" for c in (avaliando, na_fila, recente, ouviu_agora))
+    assert p_recente.exists()
+
+
+def test_limpeza_de_orfaos_e_downloads_incompletos(argus, monkeypatch):
+    pasta = Path(settings.argus_download_dir)
+
+    def arquivo(nome, idade_s):
+        p = pasta / nome
+        p.write_bytes(b"x" * 10)
+        os.utime(p, (time.time() - idade_s,) * 2)
+        return p
+
+    orfao, orfao_novo, outro = arquivo("c7_id1.mp3", 72 * 3600), arquivo("c7_id2.mp3", 60), arquivo("notas.txt", 72 * 3600)
+    parcial, parcial_novo = arquivo("c7_id3.mp3.1-2.part", 7200), arquivo("c7_id4.mp3.1-2.part", 60)
+    referenciado = _baixada()
+    _envelhecer(referenciado, 1)  # arquivo velho, mas com acesso recente: não é órfão
+    monkeypatch.setattr(settings, "recordings_dir", str(pasta))  # sobrepostas: órfãos ficam
+    r = audio.limpar()
+    assert r["orfaos"] == 0 and r["parciais"] == 1 and orfao.exists() and not parcial.exists()
+    monkeypatch.setattr(settings, "recordings_dir", str(pasta.parent / "acervo"))
+    r = audio.limpar()
+    assert r["orfaos"] == 1 and not orfao.exists()
+    assert orfao_novo.exists() and outro.exists() and parcial_novo.exists() and Path(_ler(referenciado).caminho_audio).exists()
+
+
+def test_arquivo_preso_no_windows_sai_no_proximo_ciclo(argus, monkeypatch):
+    cid = _baixada()
+    p = _envelhecer(cid, 49)
+    unlink = Path.unlink
+
+    def preso(self, missing_ok=False):
+        if self == p:
+            raise PermissionError("arquivo aberto em outro processo")
+        return unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", preso)
+    r = audio.limpar()
+    assert r["erros"] >= 1 and r["apagadas"] == 0 and p.exists() and _ler(cid).audio_status == "expirado"
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert audio.limpar()["orfaos"] == 1 and not p.exists()
 
 
 # --------------------------------------------------------------------------- perfis e LGPD
