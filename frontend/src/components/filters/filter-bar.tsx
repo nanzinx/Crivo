@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarRange, Search, SlidersHorizontal, X } from "lucide-react";
+import { CalendarRange, Clock, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Select } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -25,7 +25,7 @@ export function FilterBar({ showStatus = false }: { showStatus?: boolean }) {
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const subs = f.categoria && tax?.[f.categoria] ? Object.entries(tax[f.categoria].subs) : [];
-  const dimensoes = Object.keys(f).filter((k) => !["data_inicio", "data_fim", "q"].includes(k)).length;
+  const dimensoes = Object.keys(f).filter((k) => !["data_inicio", "data_fim", "hora_inicio", "hora_fim", "q"].includes(k)).length;
 
   return (
     <div className="space-y-3">
@@ -73,6 +73,30 @@ export function FilterBar({ showStatus = false }: { showStatus?: boolean }) {
               onChange={(e) => setFilters({ data_fim: e.target.value })}
               className="w-[110px] bg-transparent outline-none"
               aria-label="Data final"
+            />
+          </label>
+          <label
+            className={cn(
+              "flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs text-ink-2",
+              (f.hora_inicio || f.hora_fim) && "border-brand/40 bg-brand-soft/40",
+            )}
+          >
+            <Clock className="h-4 w-4 text-ink-muted" />
+            <span className="text-ink-muted">das</span>
+            <input
+              type="time"
+              value={f.hora_inicio ?? ""}
+              onChange={(e) => setFilters({ hora_inicio: e.target.value })}
+              className="w-[84px] bg-transparent outline-none"
+              aria-label="Hora inicial"
+            />
+            <span className="text-ink-muted">às</span>
+            <input
+              type="time"
+              value={f.hora_fim ?? ""}
+              onChange={(e) => setFilters({ hora_fim: e.target.value })}
+              className="w-[84px] bg-transparent outline-none"
+              aria-label="Hora final"
             />
           </label>
         </div>

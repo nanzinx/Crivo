@@ -3,7 +3,7 @@
 Os links "Abrir no BenCrivo" só aparecem com PAINEL_URL configurado (o endereço público do painel).
 """
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, time
 
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,7 @@ def _link(caminho: str) -> tuple[str, str | None]:
 
 
 def _filtros_legiveis(kw: dict) -> list[tuple[str, str]]:
-    nomes = {"data_inicio": "De", "data_fim": "Até", "operador": "Operador", "categoria": "Resultado",
+    nomes = {"data_inicio": "De", "data_fim": "Até", "hora_inicio": "Das", "hora_fim": "Às", "operador": "Operador", "categoria": "Resultado",
              "subcategoria": "Subcategoria", "tronco": "Tronco", "gravidade": "Gravidade", "status": "Status",
              "divergencia": "Divergência", "nao_ligar": "Pediu p/ não ligar", "revisao": "Fila da monitoria",
              "revisado": "Avaliada", "q": "Busca", "tipo_agente": "Tipo de agente", "grupo": "Equipe"}
@@ -37,6 +37,8 @@ def _filtros_legiveis(kw: dict) -> list[tuple[str, str]]:
             continue
         if isinstance(v, date):
             v = v.strftime("%d/%m/%Y")
+        elif isinstance(v, time):
+            v = v.strftime("%H:%M")
         elif isinstance(v, bool):
             v = "Sim" if v else "Não"
         elif k == "categoria":

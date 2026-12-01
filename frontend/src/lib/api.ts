@@ -3,6 +3,8 @@
 export type Filters = {
   data_inicio?: string;
   data_fim?: string;
+  hora_inicio?: string; // HH:MM
+  hora_fim?: string; // HH:MM
   categoria?: string;
   subcategoria?: string;
   tronco?: string;

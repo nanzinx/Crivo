@@ -30,6 +30,8 @@ def apply_filters(
     stmt,
     data_inicio: date | None = None,
     data_fim: date | None = None,
+    hora_inicio: time | None = None,
+    hora_fim: time | None = None,
     categoria: str | None = None,
     subcategoria: str | None = None,
     telefone: str | None = None,
@@ -54,6 +56,15 @@ def apply_filters(
         stmt = stmt.where(Call.data_ligacao >= datetime.combine(data_inicio, time.min))
     if data_fim:
         stmt = stmt.where(Call.data_ligacao < datetime.combine(data_fim + timedelta(days=1), time.min))
+    if hora_inicio is not None or hora_fim is not None:
+        # hora do dia (independe da data), em minutos desde 00:00; só extract (vale em SQLite e Postgres)
+        minuto = extract("hour", Call.data_ligacao) * 60 + extract("minute", Call.data_ligacao)
+        ini = hora_inicio.hour * 60 + hora_inicio.minute if hora_inicio is not None else 0
+        fim = hora_fim.hour * 60 + hora_fim.minute if hora_fim is not None else 24 * 60 - 1  # fim inclusivo até o minuto
+        if ini <= fim:
+            stmt = stmt.where(minuto >= ini, minuto <= fim)
+        else:  # cruza a meia-noite (ex.: 22:00 às 06:00)
+            stmt = stmt.where(or_(minuto >= ini, minuto <= fim))
     if categoria:
         stmt = stmt.where(Call.categoria == categoria)
     if subcategoria:
@@ -174,6 +185,8 @@ class Filtros:
         self,
         data_inicio: date | None = None,
         data_fim: date | None = None,
+        hora_inicio: time | None = None,
+        hora_fim: time | None = None,
         categoria: str | None = None,
         subcategoria: str | None = None,
         telefone: str | None = None,
@@ -195,7 +208,8 @@ class Filtros:
         if not isinstance(grupos, (list, type(None))):  # chamado fora do FastAPI (ex.: relatório diário): sem escopo
             grupos = None
         self.grupos = grupos
-        self.kw = dict(grupos=grupos, data_inicio=data_inicio, data_fim=data_fim, categoria=categoria, subcategoria=subcategoria,
+        self.kw = dict(grupos=grupos, data_inicio=data_inicio, data_fim=data_fim,
+                       hora_inicio=hora_inicio, hora_fim=hora_fim, categoria=categoria, subcategoria=subcategoria,
                        telefone=telefone, operador=operador, campanha=campanha, q=q, status=status, tronco=tronco,
                        tipo_agente=tipo_agente, tipo_discagem=tipo_discagem, desligado_por=desligado_por,
                        divergencia=divergencia, revisao=revisao,
