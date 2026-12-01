@@ -2,10 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { ArrowRight, ChevronLeft, ChevronRight, ClipboardCheck, Lock, ScrollText, Target } from "lucide-react";
+import { ArrowRight, ClipboardCheck, Lock, ScrollText, Target } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-context";
+import { Paginacao } from "@/components/ui/paginacao";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { cn, fmtDateTime, fmtDur, fmtInt } from "@/lib/utils";
@@ -144,17 +145,7 @@ export default function MonitoriaPage() {
           </ul>
         )}
         {data && paginas > 1 && (
-          <div className="mt-3 flex items-center justify-end gap-2 text-xs text-ink-muted">
-            <Button size="icon" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Página anterior">
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="num">
-              {page} / {paginas}
-            </span>
-            <Button size="icon" variant="ghost" disabled={page >= paginas} onClick={() => setPage((p) => p + 1)} aria-label="Próxima página">
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
+          <Paginacao className="mt-3" page={page} paginas={paginas} total={data.total} pageSize={data.page_size} onPage={setPage} />
         )}
       </Card>
     </div>

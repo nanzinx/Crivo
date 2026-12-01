@@ -275,7 +275,7 @@ export type Call = {
   ligacao_referencia?: Call;
 };
 
-export type CallsPage = { total: number; page: number; page_size: number; items: Call[] };
+export type CallsPage = { total: number; page: number; page_size: number; paginas: number; items: Call[] };
 
 export type Dist = { tipo: string; total: number; pct: number };
 
@@ -595,7 +595,7 @@ export const api = {
   summary: (f: Filters) => get<Summary>("/api/v1/analytics/summary", f),
   timeline: (f: Filters) => get<TimelineRow[]>("/api/v1/analytics/timeline", f),
   horas: (f: Filters) => get<HourRow[]>("/api/v1/analytics/horas", f),
-  calls: (f: Filters, page: number, page_size = 50, ordenar?: "data" | "gravidade") =>
+  calls: (f: Filters, page: number, page_size = 50, ordenar?: "recentes" | "antigas" | "data" | "gravidade") =>
     get<CallsPage>("/api/v1/calls", { ...f, page, page_size, ordenar }),
   call: (id: number) => get<Call>(`/api/v1/calls/${id}`),
   taxonomy: () => get<Taxonomy>("/api/v1/taxonomy"),

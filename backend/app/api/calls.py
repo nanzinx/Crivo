@@ -1,6 +1,7 @@
 import csv
 import io
 import logging
+import math
 import os
 import tempfile
 from datetime import date, datetime, time, timedelta
@@ -224,18 +225,21 @@ def list_calls(
     f: Filtros = Depends(),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
-    ordenar: str | None = Query(None, pattern="^(data|gravidade)$"),
+    ordenar: str | None = Query(None, pattern="^(recentes|antigas|data|gravidade)$"),
     db: Session = Depends(get_db),
 ):
     base = f(select(Call))
     total = db.scalar(select(func.count()).select_from(base.subquery()))
-    ordem = [Call.data_ligacao.desc(), Call.id.desc()]
+    if ordenar == "antigas":
+        ordem = [Call.data_ligacao.asc().nullslast(), Call.id.asc()]
+    else:  # "recentes" (padrão); "data" é sinônimo
+        ordem = [Call.data_ligacao.desc(), Call.id.desc()]
     if ordenar == "gravidade":  # alta, média, baixa e depois o resto; dentro de cada uma, as mais recentes
         ordem.insert(0, case({"alta": 0, "media": 1, "baixa": 2}, value=Call.divergencia_gravidade, else_=3))
     rows = db.scalars(base.order_by(*ordem).offset((page - 1) * page_size).limit(page_size))
     rows = rows.all()
     conf, avals = _confirmadas(db), _avaliacoes_de(db, rows)
-    return {"total": total, "page": page, "page_size": page_size,
+    return {"total": total, "page": page, "page_size": page_size, "paginas": max(1, math.ceil(total / page_size)),
             "items": [serialize(c, confirmadas=conf, avals=avals) for c in rows]}
 
 
