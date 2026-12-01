@@ -32,18 +32,27 @@ def _esperar_status(call_id: int, diferente_de: str, segundos: float = 5) -> Cal
 
 
 # --------------------------------------------------------------------------- chegada da ligação
-def test_ligacao_do_webhook_fica_pendente_de_avaliacao(client, monkeypatch, tmp_path):
-    audio = tmp_path / "g.mp3"
-    audio.write_bytes(b"\x00" * 64)
-    monkeypatch.setattr(argus_client, "download_gravacao", lambda camp, lig: audio)
+def test_ligacao_do_webhook_vai_para_a_fila_sem_baixar_a_gravacao(client, monkeypatch):
+    baixou = []
+    monkeypatch.setattr(argus_client, "download_gravacao", lambda camp, lig: baixou.append(lig))
     p = {"idTipoWebhook": 2, "idCampanha": 7, "idLigacao": 940001, "tempoLigacao": 42,
          "dataInicioLigacao": "2025-07-01 09:00:00", "tabulacaoDesc": "CLIENTE NÃO TEM INTERESSE"}
     r = client.post("/api/v1/webhooks/argus", json=p)
-    assert r.status_code == 200 and r.json()["enfileirado"] is True
-    c = _esperar_status(r.json()["id"], "pendente")
-    assert c.status == "pendente_avaliacao"
-    assert c.caminho_audio == str(audio) and c.erro is None
-    assert c.categoria is None and c.divergencia_tabulacao is False, "sem avaliação, não há resultado nem divergência"
+    assert r.status_code == 200 and r.json()["status"] == "pendente_avaliacao"
+    with SessionLocal() as db:
+        c = db.get(Call, r.json()["id"])
+        assert c.caminho_audio is None and c.audio_status == "nao_baixado" and c.erro is None
+        assert c.categoria is None and c.divergencia_tabulacao is False, "sem avaliação, não há resultado nem divergência"
+    time.sleep(0.2)
+    assert baixou == [], "a gravação só é baixada quando alguém ouve, avalia ou exporta"
+
+
+def test_webhook_de_ligacao_em_andamento_fica_pendente(client):
+    p = {"idTipoWebhook": 1, "idCampanha": 7, "idLigacao": 940002, "dataInicioLigacao": "2025-07-01 09:00:00"}
+    r = client.post("/api/v1/webhooks/argus", json=p)
+    assert r.status_code == 200 and r.json()["status"] == "pendente"
+    p["idTipoWebhook"] = 2  # a tabulação chega: ligação encerrada
+    assert client.post("/api/v1/webhooks/argus", json=p).json()["status"] == "pendente_avaliacao"
 
 
 def test_falha_no_download_marca_o_audio_e_a_ligacao_segue_na_fila(monkeypatch):
@@ -66,7 +75,7 @@ def test_audio_local_vai_direto_para_a_fila_de_avaliacao(tmp_path):
         c, acao = local_ingestor.vincular_ou_criar(db, arq.name, local_ingestor.parse_filename(arq.name), "local",
                                                    str(arq))
         db.commit()
-        assert acao == "nova" and c.status == "pendente_avaliacao"
+        assert acao == "nova" and c.status == "pendente_avaliacao" and c.audio_status == "disponivel"
 
 
 def test_baixar_de_novo_nao_desfaz_a_avaliacao(client, monkeypatch, tmp_path):

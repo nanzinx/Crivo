@@ -1,12 +1,12 @@
 """Avaliação humana da ligação (monitoria de qualidade): de onde vem o resultado da ligação.
 
 Ciclo de vida da ligação (Call.status):
-    pendente            -> chegou, aguardando o download da gravação
-    pendente_avaliacao  -> gravação disponível, na fila da monitora
+    pendente            -> sem gravação conhecida (ex.: ligação ainda em andamento no Argus)
+    pendente_avaliacao  -> na fila da monitora (a gravação é baixada do Argus quando ela abrir: services/audio.py)
     em_avaliacao        -> uma monitora está avaliando o script (rascunho com trava)
     avaliada            -> avaliação finalizada: categoria/subcategoria valem e entram na divergência
     nao_avaliavel       -> a monitora não conseguiu avaliar (áudio ruim, cortado...): sem resultado
-    erro                -> falha no download da gravação (pode baixar de novo)
+    erro                -> só em dados antigos (falha no download); a migração 002 devolveu essas para a fila
 """
 from datetime import datetime, timedelta
 
@@ -141,8 +141,10 @@ def iniciar(db: Session, call: Call, usuario: Usuario | None) -> Avaliacao:
     """Abre (ou retoma) o rascunho da avaliação do script desta ligação e pega a trava."""
     from . import script
 
-    if call.status in (PENDENTE, ERRO) and not call.caminho_audio:
-        raise Conflito("A gravação desta ligação ainda não foi baixada.")
+    from . import audio
+
+    if not audio.tem_gravacao(call):
+        raise Conflito("Esta ligação não tem gravação para avaliar.")
     a = db.get(Avaliacao, call.avaliacao_id) if call.avaliacao_id else None
     if a is not None and a.status != "rascunho":
         raise Conflito("Esta ligação já foi avaliada. Para alterar, reabra a avaliação.")

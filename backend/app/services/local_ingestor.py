@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import Call
+from ..models import Call, agora
 from . import avaliacoes, pipeline, tabulacoes
 
 FILE_RE = re.compile(
@@ -77,6 +77,9 @@ def vincular_ou_criar(db: Session, nome_arq: str, meta: dict, origem: str,
                 setattr(call, k, v)
     if caminho and not call.caminho_audio:
         call.caminho_audio = caminho
+        # acervo local: já está no disco e nunca é apagado pela limpeza (só ARGUS_DOWNLOAD_DIR é)
+        call.audio_status, call.audio_erro, call.audio_erro_em = "disponivel", None, None
+        call.audio_ultimo_acesso_em = call.audio_ultimo_acesso_em or agora()
     if call.caminho_audio and call.status in (avaliacoes.PENDENTE, avaliacoes.ERRO):
         call.status, call.erro = avaliacoes.PENDENTE_AVALIACAO, None  # gravação no disco: vai para a monitora
     db.flush()
