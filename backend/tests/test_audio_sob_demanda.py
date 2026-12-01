@@ -20,25 +20,9 @@ from app.database import SessionLocal
 from app.main import app
 from app.models import Avaliacao, AudioDownload, Call, agora
 from app.services import analise_audio, argus_client, audio
-from helpers import criar, login
+from helpers import ArgusFalso, criar, login
 
 _ids = itertools.count(1_200_000)
-
-
-class ArgusFalso:
-    """Faz o papel de argus_client.download_gravacao: escreve o arquivo na pasta do Argus e conta as chamadas."""
-
-    def __init__(self, pasta):
-        self.pasta, self.chamadas, self.atraso, self.erro = pasta, [], 0.0, None
-
-    def __call__(self, camp, lig, pre_atendimento=False):
-        self.chamadas.append(lig)
-        time.sleep(self.atraso)
-        if self.erro:
-            raise self.erro
-        out = self.pasta / f"c{camp}_id{lig}.mp3"
-        out.write_bytes(b"ID3" + bytes(997))
-        return out
 
 
 @pytest.fixture

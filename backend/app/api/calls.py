@@ -317,11 +317,11 @@ def export_calls_xlsx(request: Request, f: Filtros = Depends(), db: Session = De
         "Content-Disposition": f'attachment; filename="{planilha.nome_arquivo("ligacoes")}"'})
 
 
-@router.get("/calls/gravacoes.zip")
-def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
-                     _u=Depends(exigir_papel("monitora", "admin", "supervisor",
-                                             mensagem="O perfil só leitura não baixa gravações."))):
-    """Gravações filtradas (ou `ids=1,2,3`) num .zip: Equipe / Operador / Cliente / Tabulação."""
+baixa_zip = exigir_papel("monitora", "admin", "supervisor", mensagem="O perfil só leitura não baixa gravações.")
+
+
+def _selecao_zip(db: Session, f: "Filtros", ids: str | None):
+    """Ligações do .zip: as filtradas (ou `ids=1,2,3`), com os limites de quantidade."""
     stmt = f(select(Call))
     if ids:
         try:
@@ -335,12 +335,62 @@ def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None =
     if total > settings.zip_max_gravacoes:
         raise HTTPException(413, f"{total} ligações: o limite por arquivo é {settings.zip_max_gravacoes}. "
                                  "Diminua o período ou filtre por equipe/operador.")
-    calls = db.scalars(stmt.order_by(Call.grupo_origem, Call.operador_nome, Call.data_ligacao)).all()
+    return stmt
+
+
+@router.post("/calls/gravacoes-zip", status_code=202)
+def iniciar_zip(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
+                _u=Depends(baixa_zip)):
+    """Começa a montar o .zip das gravações filtradas (baixa do Argus as que faltam). Acompanhe por
+    GET /calls/gravacoes-zip/{id} e baixe em .../arquivo. Um por pessoa e dois no servidor ao mesmo tempo (429)."""
+    lista = db.scalars(_selecao_zip(db, f, ids).with_only_columns(Call.id)).all()
+    try:
+        job = exportar_zip.iniciar_job(lista, getattr(request.state, "usuario", None))
+    except exportar_zip.Ocupado as e:
+        raise HTTPException(429, str(e))
+    return exportar_zip.serializar_job(job)
+
+
+def _job_zip(request: Request, job_id: str) -> "exportar_zip.ZipJob":
+    """O job, se for de quem pede (ou de um administrador). Senão, 404: nem confirma que existe."""
+    job = exportar_zip.job(job_id)
+    u = getattr(request.state, "usuario", None)
+    if job is None or (settings.auth_ativo and u.papel != "admin" and job.dono_id != u.id):
+        raise HTTPException(404, "Arquivo não encontrado (ele fica disponível por 1 hora depois de pronto).")
+    return job
+
+
+@router.get("/calls/gravacoes-zip/{job_id}")
+def estado_zip(job_id: str, request: Request, _u=Depends(baixa_zip)):
+    return exportar_zip.serializar_job(_job_zip(request, job_id))
+
+
+@router.get("/calls/gravacoes-zip/{job_id}/arquivo")
+def arquivo_zip(job_id: str, request: Request, _u=Depends(baixa_zip)):
+    job = _job_zip(request, job_id)
+    if job.status != "pronto" or not job.arquivo or not os.path.isfile(job.arquivo):
+        raise HTTPException(409, job.erro or "O arquivo ainda está sendo montado.")
+    return FileResponse(job.arquivo, media_type="application/zip", filename=job.nome,
+                        headers={"X-Gravacoes-Incluidas": str(job.incluidas), "X-Gravacoes-Sem-Audio": str(job.sem_audio)})
+
+
+@router.get("/calls/gravacoes.zip")
+def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
+                     _u=Depends(baixa_zip)):
+    """Gravações filtradas (ou `ids=1,2,3`) num .zip, na hora: Equipe / Operador / Cliente / Tabulação.
+
+    Mantido por compatibilidade: baixa do Argus as que faltam antes de responder, o que pode passar dos 30 s do proxy
+    do painel. O painel usa o job (POST /calls/gravacoes-zip)."""
+    stmt = _selecao_zip(db, f, ids)
+    ordem = (Call.grupo_origem, Call.operador_nome, Call.data_ligacao)
+    u = getattr(request.state, "usuario", None)
+    faltas = exportar_zip.baixar_faltantes(db.scalars(stmt.order_by(*ordem)).all(), u)
+    db.expire_all()  # recarrega o caminho das que acabaram de chegar
+    calls = db.scalars(stmt.order_by(*ordem)).all()
     tmp = tempfile.NamedTemporaryFile(prefix="crivo_", suffix=".zip", delete=False)
     try:
         with tmp:
-            u = getattr(request.state, "usuario", None)
-            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls), u.nome if u else None)
+            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls), u.nome if u else None, faltas)
     except Exception:
         os.unlink(tmp.name)
         raise
