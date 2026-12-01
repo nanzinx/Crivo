@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import Avaliacao, Call, Sessao, Usuario
+from app.models import Avaliacao, Call, Sessao, SupervisorGrupo, Usuario
 from app.services import auth
 from helpers import criar as _criar
 from helpers import login as _login
@@ -19,6 +19,7 @@ def com_login(monkeypatch):
     monkeypatch.setattr(settings, "auth_ativo", True)
     with SessionLocal() as db:
         db.query(Sessao).delete()
+        db.query(SupervisorGrupo).delete()  # equipes de supervisores criados por outros testes
         db.query(Avaliacao).update({Avaliacao.monitora_id: None})  # a avaliação guarda o nome; o vínculo pode sair
         db.query(Usuario).delete()
         db.commit()
