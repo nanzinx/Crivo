@@ -63,10 +63,16 @@ class Settings(BaseSettings):
     argus_ponto_automatico: bool = True  # com ARGUS_TOKEN: busca o ponto (entrada/saída e pausas) pela API
     argus_ponto_minutos: int = 30  # de quanto em quanto tempo atualiza o ponto de hoje e os operadores
     zip_max_gravacoes: int = 1000  # limite de gravações por arquivo .zip exportado
+    zip_download_concorrencia: int = 4  # gravações baixadas do Argus ao mesmo tempo para montar um .zip
+    zip_download_prazo_minutos: int = 30  # depois disso o .zip sai com as que deu tempo de baixar
     legacy_csv: str = str(DATA / "relatorio_escuta_gravacoes.csv")
     legacy_html: str = str(DATA / "dashboard_gravacoes.html")
     cruzar_csv: str = str(DATA / "cruzar_dados.csv")
     argus_download_dir: str = str(DATA / "argus")
+    # Gravações do Argus são baixadas sob demanda (ouvir, avaliar, .zip) e apagadas depois de N horas sem acesso.
+    # Só arquivos dentro de ARGUS_DOWNLOAD_DIR são apagados; o acervo local (RECORDINGS_DIR) nunca.
+    audio_retencao_horas: int = 48
+    audio_limpeza_minutos: int = 60
     # Pasta vigiada: relatório detalhado da discadora (temporário até o Argus expor quem desligou na API)
     discadora_csv_dir: str = str(DATA / "discadora")
     discadora_csv_minutos: int = 5
@@ -75,6 +81,7 @@ class Settings(BaseSettings):
     alerta_webhook_minutos: int = 30  # sem webhook há mais que isso, em horário comercial => alerta
     horario_comercial: str = "8-20"  # horas (inclusivo-exclusivo) de seg a sáb
     alerta_fila_max: int = 200
+    alerta_download_p95_s: float = 60  # downloads do Argus mais lentos que isso (p95 em 24 h) => alerta
 
     def model_post_init(self, __context) -> None:
         # Caminhos relativos do .env valem a partir da raiz do repositório (não do diretório atual)
