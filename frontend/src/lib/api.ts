@@ -524,6 +524,69 @@ async function authJson<T>(path: string, body?: unknown): Promise<T> {
   return r.json();
 }
 
+// ---------------------------------------------------------------- apontamentos (eventos) do operador
+export type GravidadeEvento = "info" | "atencao" | "critico";
+export type EventoTipo = {
+  codigo: string;
+  nome: string;
+  origem: "manual" | "automatico";
+  gravidade_padrao: GravidadeEvento;
+  ativo: boolean;
+  sistema: boolean;
+  ordem: number;
+  descricao: string | null;
+};
+export type Apontamento = {
+  id: number;
+  operador: string;
+  operador_chave: string;
+  grupo: string | null;
+  tipo: string;
+  tipo_nome: string;
+  origem: "manual" | "automatico";
+  gravidade: GravidadeEvento;
+  titulo: string;
+  descricao: string | null;
+  data: string;
+  call_id: number | null;
+  call_data: string | null;
+  valor: number | null;
+  meta: number | null;
+  detalhe: Record<string, unknown> | null;
+  autor_id: number | null;
+  autor_nome: string | null;
+  criado_em: string | null;
+  atualizado_em: string | null;
+  anulado: boolean;
+  anulado_em: string | null;
+  anulado_por: string | null;
+  anulado_motivo: string | null;
+};
+export type EventoFiltros = {
+  operador?: string;
+  grupo?: string;
+  tipo?: string;
+  origem?: string;
+  gravidade?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  incluir_anulados?: boolean;
+  q?: string;
+  page?: number;
+  page_size?: number;
+};
+export type EventoIn = {
+  operador: string;
+  tipo: string;
+  titulo: string;
+  descricao?: string | null;
+  gravidade?: GravidadeEvento;
+  data?: string;
+  call_id?: number | null;
+  grupo?: string | null;
+};
+export type EventosPagina = { total: number; page: number; page_size: number; itens: Apontamento[] };
+
 export const api = {
   estadoAuth: async (): Promise<EstadoAuth> => {
     const r = await fetch("/api/v1/auth/estado", { cache: "no-store" });
@@ -583,6 +646,14 @@ export const api = {
     enviarJson<PontoConfig>("/api/v1/ponto/config", "PUT", c),
   operador: (nome: string, dias = 30) => get<OperadorResumo>(`/api/v1/operadores/${encodeURIComponent(nome)}/resumo`, { dias }),
   painel: () => get<Painel>("/api/v1/painel"),
+  eventoTipos: () => get<EventoTipo[]>("/api/v1/eventos/tipos"),
+  salvarEventoTipo: (codigo: string, d: Partial<Pick<EventoTipo, "nome" | "ativo" | "gravidade_padrao" | "ordem">>) =>
+    enviarJson<EventoTipo>(`/api/v1/eventos/tipos/${encodeURIComponent(codigo)}`, "PUT", d),
+  eventos: (f: EventoFiltros) => get<EventosPagina>("/api/v1/eventos", f),
+  eventosOperador: (nome: string, f: Omit<EventoFiltros, "operador" | "page" | "page_size"> = {}) =>
+    get<{ operador: string; total: number; itens: Apontamento[] }>(`/api/v1/operadores/${encodeURIComponent(nome)}/eventos`, f),
+  criarEvento: (d: EventoIn) => enviarJson<Apontamento>("/api/v1/eventos", "POST", d),
+  anularEvento: (id: number, motivo: string) => enviarJson<Apontamento>(`/api/v1/eventos/${id}/anular`, "POST", { motivo }),
   analisarAudio: (id: number, refazer = false) => post<Call>(`/api/v1/calls/${id}/analise-audio`, { refazer }),
   sincronizarOperadores: () => post<{ operadores: number; inativos: number; ligacoes_com_equipe: number }>("/api/v1/sync/operadores"),
   pontoDoArgus: (data: string) =>
