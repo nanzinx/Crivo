@@ -383,7 +383,7 @@ export type AlertasResp = {
 };
 
 /** Alertas abertos de negócio (sem os de sistema) no escopo de quem está logado: o sino de supervisor e monitora. */
-export type Notificacoes = { itens: Alerta[]; total: number };
+export type Notificacoes = { itens: Alerta[]; total: number; apontamentos?: Apontamento[] };
 
 export type Relatorio = {
   id: number;
@@ -599,6 +599,14 @@ export type EventoIn = {
   call_id?: number | null;
   grupo?: string | null;
 };
+export type GeracaoEventos = {
+  data_inicio: string;
+  data_fim: string;
+  criados: number;
+  atualizados: number;
+  reabertos: number;
+  anulados: number;
+};
 export type EventosPagina = { total: number; page: number; page_size: number; itens: Apontamento[] };
 
 export const api = {
@@ -666,6 +674,7 @@ export const api = {
   eventos: (f: EventoFiltros) => get<EventosPagina>("/api/v1/eventos", f),
   eventosOperador: (nome: string, f: Omit<EventoFiltros, "operador" | "page" | "page_size"> = {}) =>
     get<{ operador: string; total: number; itens: Apontamento[] }>(`/api/v1/operadores/${encodeURIComponent(nome)}/eventos`, f),
+  gerarEventos: (data_inicio: string, data_fim: string) => post<GeracaoEventos>("/api/v1/eventos/gerar", { data_inicio, data_fim }),
   criarEvento: (d: EventoIn) => enviarJson<Apontamento>("/api/v1/eventos", "POST", d),
   anularEvento: (id: number, motivo: string) => enviarJson<Apontamento>(`/api/v1/eventos/${id}/anular`, "POST", { motivo }),
   analisarAudio: (id: number, refazer = false) => post<Call>(`/api/v1/calls/${id}/analise-audio`, { refazer }),

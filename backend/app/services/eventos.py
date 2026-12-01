@@ -30,6 +30,27 @@ TIPOS_MANUAIS = [
     ("ocorrencia", "Ocorrência", "atencao", "Fato relevante que merece registro."),
 ]
 
+# Tipos automáticos (gerados por services/eventos_automaticos.py): (codigo, nome, gravidade padrão, ativo, descrição).
+# O administrador pode desativar qualquer um (PUT /eventos/tipos/{codigo}). "falta" nasce desligado: depende da
+# qualidade do ponto importado. "tmo_acima" não existe: o Argus ainda não traz o tempo de pós-atendimento, então
+# não há como calcular o TMO (quando houver o campo, basta incluir o tipo aqui e a regra no módulo automático).
+TIPOS_AUTOMATICOS = [
+    ("atraso", "Atraso", "info", True, "Entrada acima da tolerância do turno (gravidade pelos minutos de atraso)."),
+    ("falta", "Falta", "atencao", False, "Operador ativo, visto no ponto nos últimos 14 dias, sem jornada num dia fechado."),
+    ("pausa_excedida", "Pausa excedida", "atencao", True, "Tempo total de pausas ou almoço acima da meta da equipe."),
+    ("tma_acima", "TMA acima da meta", "atencao", True, "Tempo médio de atendimento do dia acima da meta da equipe."),
+    ("tempo_reacao_alto", "Tempo de reação alto", "atencao", True, "Tempo médio de reação do operador acima da meta."),
+    ("nota_baixa", "Nota baixa", "atencao", True, "Avaliação do script com nota abaixo da mínima da equipe."),
+    ("falha_critica", "Falha crítica", "critico", True, "Avaliação do script com falha crítica marcada."),
+    ("divergencia_tabulacao", "Divergência de tabulação", "atencao", True, "Taxa de divergência do dia acima da meta."),
+    ("nao_ligar_ignorado", "Pedido de não ligar sem registro", "critico", True,
+     "Cliente pediu para não ser contatado e a tabulação não registrou (LGPD)."),
+    ("ligacoes_curtas", "Muitas ligações curtas", "atencao", True, "Percentual de ligações curtas acima da meta."),
+    ("mudas_excesso", "Muitas ligações mudas", "atencao", True, "Percentual de ligações mudas acima da meta."),
+    ("baixo_volume", "Baixo volume de ligações", "atencao", True, "Menos ligações que o mínimo diário de quem trabalhou."),
+]
+SISTEMA = "sistema"  # anulado_por dos eventos que o próprio sistema anulou (a condição deixou de existir)
+
 
 class ErroEvento(Exception):
     """Regra de negócio violada; `status` é o código HTTP sugerido."""
@@ -45,8 +66,20 @@ def seed_tipos(db: Session) -> bool:
     novos = [EventoTipo(codigo=c, nome=n, origem="manual", gravidade_padrao=g, ativo=True, sistema=True,
                         ordem=i * 10, descricao=d)
              for i, (c, n, g, d) in enumerate(TIPOS_MANUAIS, start=1) if c not in existentes]
-    db.add_all(novos)
-    return bool(novos)
+    existentes |= {t.codigo for t in novos}
+    base = len(TIPOS_MANUAIS) + 1
+    auto = [EventoTipo(codigo=c, nome=n, origem="automatico", gravidade_padrao=g, ativo=a, sistema=True,
+                       ordem=(base + i) * 10, descricao=d)
+            for i, (c, n, g, a, d) in enumerate(TIPOS_AUTOMATICOS) if c not in existentes]
+    db.add_all(novos + auto)
+    return bool(novos or auto)
+
+
+def gerar_automaticos(db: Session, dia: date, parcial: bool = False) -> dict:
+    """Gera/atualiza/anula os apontamentos automáticos do dia (idempotente). Ver services/eventos_automaticos."""
+    from . import eventos_automaticos
+
+    return eventos_automaticos.gerar(db, dia, parcial)
 
 
 # --------------------------------------------------------------------------- escrita

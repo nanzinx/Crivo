@@ -3,7 +3,7 @@
 Perfis: admin, supervisor (só as equipes dele) e monitora registram; leitura só consulta (o middleware
 `exigir_login` já recusa qualquer POST/PATCH/PUT de leitura). Anular: administrador ou supervisor da equipe.
 """
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import EventoTipo, OperadorEvento, Usuario
+from ..models import EventoTipo, OperadorEvento, Usuario, agora
 from ..services import eventos
 from ..services.eventos import ErroEvento
 from .auth import escopo_equipe, exigir_papel
@@ -21,6 +21,10 @@ router = APIRouter(prefix="/api/v1", tags=["eventos"])
 pode_registrar = exigir_papel("admin", "supervisor", "monitora", mensagem="Seu perfil não registra apontamentos.")
 pode_anular = exigir_papel("admin", "supervisor", mensagem="Só administrador ou supervisor da equipe anula apontamentos.")
 so_admin = exigir_papel("admin", mensagem="Só administradores gerenciam os tipos de apontamento.")
+so_admin_gerar = exigir_papel("admin", mensagem="Só administradores geram os apontamentos automáticos do período.")
+
+
+GERAR_MAX_DIAS = 31
 
 
 def _erro(e: ErroEvento) -> HTTPException:
@@ -75,6 +79,30 @@ def editar_tipo(codigo: str, dados: TipoIn, db: Session = Depends(get_db), _u=De
         t.ordem = dados.ordem
     db.commit()
     return eventos.serializar_tipo(t)
+
+
+# --------------------------------------------------------------------------- geração automática
+@router.post("/eventos/gerar")
+def gerar(data_inicio: date, data_fim: date | None = None, db: Session = Depends(get_db), _u=Depends(so_admin_gerar)):
+    """Gera (ou refaz) os apontamentos automáticos de um período, no máximo 31 dias. Idempotente."""
+    fim = data_fim or data_inicio
+    hoje = agora().date()
+    if fim < data_inicio:
+        raise HTTPException(422, "A data final não pode ser anterior à inicial.")
+    if (fim - data_inicio).days + 1 > GERAR_MAX_DIAS:
+        raise HTTPException(422, f"Período de no máximo {GERAR_MAX_DIAS} dias.")
+    if fim > hoje:
+        raise HTTPException(422, "A data final não pode estar no futuro.")
+    dias, soma = [], {k: 0 for k in ("criados", "atualizados", "reabertos", "anulados")}
+    d = data_inicio
+    while d <= fim:
+        r = eventos.gerar_automaticos(db, d, parcial=d >= hoje)  # hoje: só o que já dá para saber
+        dias.append(r)
+        for k in soma:
+            soma[k] += r[k]
+        d += timedelta(days=1)
+    db.commit()
+    return {"data_inicio": data_inicio.isoformat(), "data_fim": fim.isoformat(), **soma, "dias": dias}
 
 
 # --------------------------------------------------------------------------- consulta

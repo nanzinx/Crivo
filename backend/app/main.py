@@ -81,6 +81,25 @@ def _ciclo_monitoramento() -> None:
         t = agora()
         if relatorio.deve_gerar(t, relatorio.ultimo_gerado(db)):
             relatorio.enviar(db, relatorio.gerar(db, t.date()))
+    _gerar_apontamentos()
+
+
+def _gerar_apontamentos() -> None:
+    """Apontamentos automáticos: hoje (só ponto e avaliação, o dia está aberto) e ontem (tudo). Cada dia em sessão própria."""
+    from datetime import timedelta
+
+    from .database import SessionLocal
+    from .models import agora
+    from .services import eventos
+
+    hoje = agora().date()
+    for dia, parcial in ((hoje, True), (hoje - timedelta(days=1), False)):
+        try:
+            with SessionLocal() as db:
+                eventos.gerar_automaticos(db, dia, parcial=parcial)
+                db.commit()
+        except Exception:  # pragma: no cover - um dia com problema não pode travar o monitoramento
+            log.exception("apontamentos automáticos de %s", dia)
 
 
 async def _monitorar():
