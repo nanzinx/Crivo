@@ -49,8 +49,10 @@ def init_db(eng: Engine | None = None):
 
     from .services import ponto  # controle de ponto: configuração inicial = aba Config da planilha
 
+    from .services import eventos  # tipos de apontamento de fábrica (idempotente)
+
     with Session(eng) as db:
-        if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db):
+        if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db) | eventos.seed_tipos(db):
             db.commit()
 
 

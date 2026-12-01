@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { notaTone } from "@/components/avaliacao/calculo";
+import { ApontamentosEquipe } from "@/components/eventos/apontamentos-equipe";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import { api, exportSupervisaoUrl, exportSupervisaoXlsxUrl, operadorUrl, type SupervisaoFiltros } from "@/lib/api";
 import { cn, fmtDateTime, fmtDay, fmtInt, isoDate } from "@/lib/utils";
@@ -296,6 +297,8 @@ export default function SupervisaoPage() {
               </div>
             )}
           </Card>
+
+          <ApontamentosEquipe filtros={filtros} />
         </>
       )}
     </div>

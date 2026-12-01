@@ -445,3 +445,49 @@ class Operador(Base):
     supervisor_argus: Mapped[str | None] = mapped_column(String(160))
     ativo: Mapped[bool | None] = mapped_column(Boolean)
     origem: Mapped[str | None] = mapped_column(String(20))  # argus | ponto
+
+
+class EventoTipo(Base):
+    """Tipo de apontamento (evento) na linha do tempo do operador: manuais (elogio, advertência...) e automáticos."""
+
+    __tablename__ = "evento_tipos"
+
+    codigo: Mapped[str] = mapped_column(String(40), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    origem: Mapped[str] = mapped_column(String(10), default="manual")  # manual | automatico
+    gravidade_padrao: Mapped[str] = mapped_column(String(10), default="info")  # info | atencao | critico
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    sistema: Mapped[bool] = mapped_column(Boolean, default=False)  # tipos de fábrica: dá para renomear/desativar, não apagar
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    descricao: Mapped[str | None] = mapped_column(Text)
+
+
+class OperadorEvento(Base):
+    """Apontamento na linha do tempo do operador. Nunca é apagado: o que está errado é anulado, com motivo."""
+
+    __tablename__ = "operador_eventos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operador_chave: Mapped[str] = mapped_column(String(160), index=True)  # services/ponto.chave(nome)
+    operador_nome: Mapped[str] = mapped_column(String(160))
+    grupo: Mapped[str | None] = mapped_column(String(128), index=True)  # equipe (escopo do supervisor)
+    tipo: Mapped[str] = mapped_column(ForeignKey("evento_tipos.codigo"), index=True)
+    origem: Mapped[str] = mapped_column(String(10), default="manual")  # manual | automatico
+    gravidade: Mapped[str] = mapped_column(String(10), default="info", index=True)  # info | atencao | critico
+    titulo: Mapped[str] = mapped_column(String(160))
+    descricao: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[date] = mapped_column(Date, index=True)
+    call_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id"), index=True)
+    valor: Mapped[float | None] = mapped_column(Float)
+    meta: Mapped[float | None] = mapped_column(Float)
+    detalhe: Mapped[dict | None] = mapped_column(JSON)
+    dedup: Mapped[str | None] = mapped_column(String(220), unique=True)  # eventos automáticos: um por situação
+    autor_id: Mapped[int | None] = mapped_column(Integer)
+    autor_nome: Mapped[str | None] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    anulado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    anulado_por: Mapped[str | None] = mapped_column(String(80))
+    anulado_motivo: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_operador_eventos_op_data", "operador_chave", "data"),)

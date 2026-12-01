@@ -8,6 +8,7 @@ import {
   AudioLines,
   ChevronDown,
   ClipboardCheck,
+  ClipboardPen,
   Copy,
   Ear,
   Pause,
@@ -20,6 +21,7 @@ import {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { NovoEvento } from "@/components/eventos/novo-evento";
 import { usePlayer } from "@/components/player/player-context";
 import { ResultadoPanel } from "./resultado-panel";
 import { Button, CategoryBadge, GravidadePill, NaoLigarPill, Pill, Skeleton } from "@/components/ui/primitives";
@@ -93,7 +95,8 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery({ queryKey: ["call", id], queryFn: () => api.call(id) });
   const [showRaw, setShowRaw] = useState(false);
-  const { podeEditar, admin } = useAuth();
+  const { podeEditar, admin, podeApontar } = useAuth();
+  const [apontando, setApontando] = useState(false);
   const baixar = useMutation({
     mutationFn: () => api.baixarAudioDeNovo(id),
     onSuccess: (r) => {
@@ -304,12 +307,20 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
 
       <footer className="flex items-center justify-between gap-2 border-t border-line p-3 sm:p-4">
         <span className="text-[11px] text-ink-muted">Esc fecha · espaço toca/pausa</span>
-        {podeEditar && (
-          <Button variant="soft" size="sm" onClick={() => baixar.mutate()} loading={baixar.isPending} title="Baixa a gravação do Argus de novo (não desfaz a avaliação)">
-            <RefreshCw className="h-3.5 w-3.5" /> Baixar áudio de novo
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {podeApontar && c?.operador_nome && (
+            <Button variant="outline" size="sm" onClick={() => setApontando(true)} title="Registra um elogio, orientação ou advertência para o operador desta ligação">
+              <ClipboardPen className="h-3.5 w-3.5" /> Registrar apontamento
+            </Button>
+          )}
+          {podeEditar && (
+            <Button variant="soft" size="sm" onClick={() => baixar.mutate()} loading={baixar.isPending} title="Baixa a gravação do Argus de novo (não desfaz a avaliação)">
+              <RefreshCw className="h-3.5 w-3.5" /> Baixar áudio de novo
+            </Button>
+          )}
+        </div>
       </footer>
+      {c?.operador_nome && <NovoEvento aberto={apontando} onClose={() => setApontando(false)} operador={c.operador_nome} callId={c.id} />}
     </>
   );
 }
