@@ -245,14 +245,15 @@ def secao_aplica(aplicabilidade: str, desfecho: str | None) -> bool:
         return desfecho == "venda"
     if aplicabilidade == "recusa":
         return desfecho == "recusa"
-    return True
+    return True  # sempre e se_ocorrer (esta decide item a item, em `calcular`)
 
 
 def calcular(db: Session, a: Avaliacao) -> dict:
     """Nota = Σ peso × valor ÷ Σ pesos dos itens aplicáveis (acertou 1, divergência = valor da versão, errou 0).
 
-    "Não se aplica" e seções fora do caso (venda/recusa) saem da conta. Item crítico errado = falha crítica
-    (só sinaliza; não zera a nota).
+    "Não se aplica" e seções fora do caso (venda/recusa) saem da conta. Em seção `se_ocorrer` (objeções), item sem
+    marcação = a objeção não ocorreu: não fica pendente nem entra na nota; item marcado entra normalmente.
+    Item crítico errado = falha crítica (só sinaliza; não zera a nota).
     """
     v = db.get(ScriptVersao, a.script_versao_id) if a.script_versao_id else None
     itens = _itens_da_versao(db, a.script_versao_id)
@@ -267,7 +268,8 @@ def calcular(db: Session, a: Avaliacao) -> dict:
         m = marc.get(iid)
         estado = m.estado if m else None
         if estado is None:
-            pendentes.append(iid)
+            if sec.aplicabilidade != "se_ocorrer":
+                pendentes.append(iid)
             continue
         contagem[estado] = contagem.get(estado, 0) + 1
         if estado in ("errou", "divergencia") and not (m.comentario or "").strip():

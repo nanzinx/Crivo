@@ -75,11 +75,13 @@ def banco_sem_modelos():
     else:
         eng = create_engine(f"sqlite:///{os.path.join(tempfile.mkdtemp(), 'sem_modelos.db')}")
     with eng.begin() as conn:
-        conn.execute(text("CREATE TABLE script_versoes (id INTEGER PRIMARY KEY, nome VARCHAR(120), numero INTEGER, "
+        conn.execute(text(f"CREATE TABLE script_versoes (id {'SERIAL' if url else 'INTEGER'} PRIMARY KEY, nome VARCHAR(120), numero INTEGER, "
                           "status VARCHAR(20), valor_divergencia FLOAT, criado_em TIMESTAMP, criado_por VARCHAR(80), "
                           "publicada_em TIMESTAMP)"))
         conn.execute(text("INSERT INTO script_versoes (id, nome, numero, status, valor_divergencia) VALUES "
                           "(1, 'Script antigo', 1, 'arquivada', 0.5), (2, 'Script atual', 2, 'ativa', 0.5)"))
+        if url:  # a migração 004 insere a versão da URA: a sequência precisa seguir os ids já usados
+            conn.execute(text("SELECT setval(pg_get_serial_sequence('script_versoes', 'id'), 2)"))
     yield eng
     eng.dispose()
     if url:
@@ -92,9 +94,10 @@ def test_migracao_associa_versoes_ao_padrao(banco_sem_modelos):
     init_db(banco_sem_modelos)  # idempotente
     with banco_sem_modelos.connect() as conn:
         modelos = conn.execute(text("SELECT id, chave, nome, ativo FROM script_modelos")).all()
-        assert len(modelos) == 1 and modelos[0].chave == "padrao" and modelos[0].nome == "Script de vendas"
+        # a migração 004 também cria o modelo da URA (versão 3, de outro modelo)
+        assert [m.chave for m in modelos] == ["padrao", "ura"] and modelos[0].nome == "Script de vendas"
         versoes = conn.execute(text("SELECT id, modelo_id, status FROM script_versoes ORDER BY id")).all()
-        assert [(v.id, v.modelo_id) for v in versoes] == [(1, modelos[0].id), (2, modelos[0].id)]
+        assert [(v.id, v.modelo_id) for v in versoes] == [(1, modelos[0].id), (2, modelos[0].id), (3, modelos[1].id)]
         assert "003_script_modelos" in [r[0] for r in conn.execute(text("SELECT nome FROM schema_migracoes"))]
     with Session(banco_sem_modelos) as db:
         assert script.ativo(db).id == 2, "a versão ativa antiga continua ativa, agora no modelo padrão"

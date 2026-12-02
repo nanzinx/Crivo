@@ -197,7 +197,7 @@ class SecaoIn(BaseModel):
     @classmethod
     def _apl(cls, v):
         if v not in script.APLICABILIDADES:
-            raise ValueError("Aplicabilidade deve ser sempre, venda ou recusa.")
+            raise ValueError("Aplicabilidade deve ser sempre, venda, recusa ou se_ocorrer.")
         return v
 
 

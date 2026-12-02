@@ -12,8 +12,11 @@ from sqlalchemy.orm import Session
 
 from ..models import Avaliacao, Call, ScriptItem, ScriptModelo, ScriptRegra, ScriptSecao, ScriptVersao, agora
 
-APLICABILIDADES = {"sempre": "Sempre", "venda": "Só se houve venda", "recusa": "Só se houve recusa"}
+APLICABILIDADES = {"sempre": "Sempre", "venda": "Só se houve venda", "recusa": "Só se houve recusa",
+                   "se_ocorrer": "Só se a objeção ocorreu"}
 PADRAO = "padrao"
+URA = "ura"
+URA_NOME = "Script de Vendas URA"
 PADRAO_NOME = "Script de vendas"
 # campo da regra -> rótulo; a ordem é a precedência (campanha vence grupo, que vence tipo de discagem)
 CAMPOS_REGRA = {"campanha": "Campanha", "grupo": "Grupo", "tipo_discagem": "Tipo de discagem"}
@@ -74,6 +77,72 @@ SEED: list[dict] = [
 ]
 
 
+# Script de Vendas da URA. (texto, orientacao, critico); peso 1 em todos, como no script padrão.
+# Parte 2: cada objeção é uma seção `se_ocorrer` (item sem marcação = a objeção não ocorreu, não entra na nota).
+SEED_URA: list[dict] = [
+    {"titulo": "Abertura", "aplicabilidade": "sempre", "itens": [
+        ("Cumprimentou o cliente pelo primeiro nome.", None, False),
+        ("Apresentou-se pelo nome e disse que fala pela BenConsig.", None, False),
+        ("Citou que o cliente selecionou a opção 1 para a simulação do consignado.", None, False),
+        ("Pediu permissão para fazer 3 perguntas objetivas.",
+         "Deve deixar claro: “se a análise não apresentar benefício, eu mesmo informarei”.", False),
+    ]},
+    {"titulo": "Qualificação", "aplicabilidade": "sempre", "itens": [
+        ("P1: perguntou se prefere manter o contrato no mesmo banco ou reduzir a taxa por portabilidade e receber "
+         "valor líquido.", None, False),
+        ("Confirmou a prioridade do cliente após a resposta da P1.", None, False),
+        ("P2: perguntou qual condição o cliente não aceita alterar (ex.: parcela, banco do benefício).", None, False),
+        ("Registrou a condição como limite da análise.", None, False),
+        ("P3: perguntou se prefere maior economia ou maior valor líquido mantendo a parcela.", None, False),
+        ("Repetiu o objetivo do cliente.", None, False),
+    ]},
+    {"titulo": "Negociação e proposta", "aplicabilidade": "sempre", "itens": [
+        ("Apresentou alternativa alinhada ao que o cliente escolheu nas perguntas.", None, False),
+        ("Enviou o SMS com o contato e pediu que o cliente chamasse no WhatsApp com “Oi”, permanecendo na linha.",
+         "No iPhone o SMS pode cair em Promoções: orientar o cliente a procurar lá.", False),
+        ("Informou a proposta enviada no WhatsApp: valor liberado, redução de taxa e manutenção da parcela.", None, False),
+        ("Perguntou o que o cliente achou da proposta.", None, False),
+        ("Pediu a resposta “SIM” para seguir.", None, False),
+    ]},
+    {"titulo": "Fechamento", "aplicabilidade": "venda", "itens": [
+        ("Enviou a imagem no WhatsApp e explicou as 8 etapas da portabilidade.", None, False),
+        ("Explicou o retorno da ligação para a transferência ao setor digital.",
+         "Orientação interna: depois das etapas, a ligação volta para ser transferida ao setor digital.", False),
+        ("Agradeceu a confiança e reforçou que é o consultor financeiro do cliente.", None, False),
+        ("Pediu uma nota de 0 a 10 para o atendimento.", None, False),
+    ]},
+    {"titulo": "Objeção: “Não tenho interesse”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Perguntou o motivo (satisfeito com o contrato, não deseja crédito ou não quer tratar por telefone).", None, False),
+        ("Tratou a objeção conforme o motivo informado.", None, False),
+    ]},
+    {"titulo": "Objeção: “Não quero outro empréstimo”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Esclareceu que a primeira etapa é comparar o contrato atual.", None, False),
+    ]},
+    {"titulo": "Objeção: “Isso parece golpe”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Validou a cautela do cliente.", None, False),
+        ("Deixou claro que não pede senha, código por mensagem, token, acesso ao app nem pagamento.", None, True),
+        ("Ofereceu identificação da empresa, CNPJ, instituição parceira, canais oficiais e resumo da simulação, "
+         "sem exigir decisão.", None, False),
+    ]},
+    {"titulo": "Objeção: “Vou pensar”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Perguntou qual ponto precisa ficar claro (taxa, parcela, prazo, custo total, valor líquido ou segurança).",
+         None, False),
+        ("Ofereceu resumo comparativo e retorno no horário autorizado.", None, False),
+    ]},
+    {"titulo": "Objeção: “Preciso falar com familiar”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Ofereceu enviar o resumo e agendar novo contato com a pessoa presente.", None, False),
+    ]},
+    {"titulo": "Objeção: “Valor liberado baixo”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Perguntou o valor mínimo que interessa e a parcela/prazo limite.", None, False),
+        ("Não prometeu valor ainda não aprovado.", None, True),
+    ]},
+    {"titulo": "Objeção: “Agora não posso falar”", "aplicabilidade": "se_ocorrer", "itens": [
+        ("Perguntou o melhor horário para retornar.", None, False),
+        ("Só agendou o retorno com a autorização do cliente.", None, False),
+    ]},
+]
+
+
 def garantir_padrao(db: Session) -> ScriptModelo:
     """Modelo `padrao` ("Script de vendas"): o que vale quando nenhuma regra casa com a ligação."""
     m = db.scalars(select(ScriptModelo).where(ScriptModelo.chave == PADRAO)).first()
@@ -87,9 +156,9 @@ def garantir_padrao(db: Session) -> ScriptModelo:
 
 def seed_se_vazio(db: Session) -> ScriptVersao | None:
     """Cria o modelo padrão e a versão 1 (ativa) dele a partir da transcrição do PDF, se ainda não há script."""
-    if db.scalar(select(func.count(ScriptVersao.id))):
-        return None
     m = garantir_padrao(db)
+    if db.scalar(select(func.count(ScriptVersao.id)).where(_do_modelo(m.id))):
+        return None
     v = ScriptVersao(nome="Script BenConsig (PDF “Script para leitura durante”)", numero=1, status="ativa",
                      modelo_id=m.id, criado_por="Sistema", publicada_em=agora())
     db.add(v)
@@ -97,6 +166,27 @@ def seed_se_vazio(db: Session) -> ScriptVersao | None:
     _gravar_estrutura(db, v, [{"titulo": s["titulo"], "aplicabilidade": s["aplicabilidade"],
                                "itens": [{"texto": t, "orientacao": o, "critico": c} for t, o, c in s["itens"]]}
                               for s in SEED])
+    return v
+
+
+def criar_ura(db: Session) -> ScriptVersao | None:
+    """Modelo `ura` ("Script de Vendas URA") com a versão 1 publicada e sem regras (o admin vincula as campanhas).
+
+    Não faz nada se já existe um modelo com essa chave. Chamada só pela migração 004 (roda uma vez).
+    """
+    if db.scalars(select(ScriptModelo).where(ScriptModelo.chave == URA)).first() is not None:
+        return None
+    m = ScriptModelo(chave=URA, nome=URA_NOME, ativo=True,
+                     descricao="Script da URA. Vincule as campanhas/grupos da URA em Configuração › Scripts por campanha.")
+    db.add(m)
+    db.flush()
+    v = ScriptVersao(nome=URA_NOME, numero=1, status="ativa", modelo_id=m.id, criado_por="Migração 004",
+                     publicada_em=agora())
+    db.add(v)
+    db.flush()
+    _gravar_estrutura(db, v, [{"titulo": s["titulo"], "aplicabilidade": s["aplicabilidade"],
+                               "itens": [{"texto": t, "orientacao": o, "critico": c} for t, o, c in s["itens"]]}
+                              for s in SEED_URA])
     return v
 
 

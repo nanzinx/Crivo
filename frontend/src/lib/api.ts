@@ -81,7 +81,7 @@ export type Avaliacao = {
 };
 
 // ---------------------------------------------------------------- script e avaliação
-export type Aplicabilidade = "sempre" | "venda" | "recusa";
+export type Aplicabilidade = "sempre" | "venda" | "recusa" | "se_ocorrer";
 export type Desfecho = "venda" | "recusa" | "outro" | "sem_conversa";
 export type EstadoItem = "acertou" | "errou" | "divergencia" | "nao_se_aplica";
 export type TipoMarca = "acertou" | "errou" | "divergencia" | "nota";

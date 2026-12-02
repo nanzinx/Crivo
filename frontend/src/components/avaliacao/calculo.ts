@@ -1,6 +1,7 @@
 // Mesma conta do backend (services/avaliacoes.calcular), para a nota andar em tempo real na tela.
 import type { Aplicabilidade, Calculo, Desfecho, EstadoItem, MarcaItem, ScriptVersao } from "@/lib/api";
 
+/** Seção `se_ocorrer` (objeções) vale em qualquer desfecho com conversa; quais itens entram é decidido por item. */
 export const secaoAplica = (a: Aplicabilidade, d: Desfecho | null | undefined) =>
   d === "sem_conversa" ? false : a === "venda" ? d === "venda" : a === "recusa" ? d === "recusa" : true;
 
@@ -18,7 +19,8 @@ export function calcular(script: ScriptVersao, itens: Record<number, MarcaItem>,
       const m = itens[it.id];
       const e = m?.estado;
       if (!e) {
-        pendentes.push(it.id);
+        // objeção que não ocorreu: item sem marcação não fica pendente nem entra na nota
+        if (s.aplicabilidade !== "se_ocorrer") pendentes.push(it.id);
         continue;
       }
       contagem[e] += 1;
