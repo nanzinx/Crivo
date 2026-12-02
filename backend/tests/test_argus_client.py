@@ -95,3 +95,14 @@ def test_ligacoes_tambem_acham_o_formato(monkeypatch):
     _argus(monkeypatch, responder)
     assert list(argus_client.ligacoes_detalhadas(12, INI, FIM)) == [{"idLigacao": 1}]
     assert argus_client._formato_ok["/report/ligacoesdetalhadas"] == "%Y-%m-%dT%H:%M:%S"
+
+
+def test_sem_campaign_ids_usa_as_campanhas_ativas_da_conta(monkeypatch):
+    """Sem ARGUS_CAMPAIGN_IDS o polling não pode ficar desligado: usa as campanhas ativas listadas pela API."""
+    monkeypatch.setattr(argus_client.settings, "argus_campaign_ids", "")
+    monkeypatch.setattr(argus_client.settings, "argus_token", "x")
+    monkeypatch.setattr(argus_client, "_campanhas_api", (0.0, []))
+    monkeypatch.setattr(argus_client, "listar_campanhas", lambda: [{"idCampanha": 3, "ativo": True}, {"idCampanha": 9, "ativo": False}])
+    assert argus_client.campanhas_para_sincronizar() == [3]
+    monkeypatch.setattr(argus_client.settings, "argus_campaign_ids", "12,15")
+    assert argus_client.campanhas_para_sincronizar() == [12, 15], "as configuradas valem primeiro"

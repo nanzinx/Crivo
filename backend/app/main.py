@@ -130,7 +130,7 @@ async def _monitorar():
 async def lifespan(app: FastAPI):
     init_db()
     worker.start()
-    task = asyncio.create_task(_poll_argus()) if settings.argus_token and argus_client.campaign_ids() else None
+    task = asyncio.create_task(_poll_argus()) if settings.argus_token else None  # sem ARGUS_CAMPAIGN_IDS: todas as ativas
     monitor = asyncio.create_task(_monitorar())
     operacao = asyncio.create_task(_operacao_argus()) if settings.argus_token and settings.argus_ponto_automatico else None
     pasta = asyncio.create_task(_pasta_discadora())

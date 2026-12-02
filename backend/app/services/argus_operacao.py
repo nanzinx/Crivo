@@ -124,7 +124,8 @@ class FormatoInesperado(argus_client.ArgusError):
 def _faltando(itens: list[dict], campos: dict, obrigatorios: tuple[str, ...]) -> None:
     if not itens:
         return
-    falta = [c for c in obrigatorios if _pega(itens[0], campos[c]) is None]
+    # o campo existe se aparece preenchido em alguma linha (a 1ª pode vir vazia: pausa sem nome, operador sem saída)
+    falta = [c for c in obrigatorios if all(_pega(it, campos[c]) is None for it in itens)]
     if falta:
         raise FormatoInesperado(f"o relatório do Argus veio sem {', '.join(falta)}. Campos recebidos: "
                                 f"{', '.join(sorted(itens[0].keys()))}")
@@ -151,7 +152,8 @@ def tabela_pausas(itens: list[dict]) -> list[list[str]]:
     vistas: set = set()
     for it in itens:
         linha = ["", _texto(_pega(it, CAMPOS_PAUSA["grupo"])), _texto(_pega(it, CAMPOS_PAUSA["operador"])),
-                 _texto(_pega(it, CAMPOS_PAUSA["descricao"])), _texto(_pega(it, CAMPOS_PAUSA["inicio"])),
+                 _texto(_pega(it, CAMPOS_PAUSA["descricao"]) or _pega(it, ("tipopausadesc",)) or "Sem descrição"),
+                 _texto(_pega(it, CAMPOS_PAUSA["inicio"])),
                  _texto(_pega(it, CAMPOS_PAUSA["fim"])), _duracao(_pega(it, CAMPOS_PAUSA["tempo"]))]
         chave = (linha[2], linha[3], linha[4], linha[5])  # a mesma pausa por mais de uma campanha conta uma vez
         if chave not in vistas:

@@ -28,9 +28,9 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
     """
     from ..api.webhooks import upsert_from_argus
 
-    ids = argus_client.campaign_ids()
+    ids = argus_client.campanhas_para_sincronizar()
     if not ids:
-        msg = "Defina ARGUS_CAMPAIGN_IDS"
+        msg = "Nenhuma campanha: defina ARGUS_CAMPAIGN_IDS ou confira o token (a lista de campanhas do Argus veio vazia)"
         status.registrar(chave, False, msg)
         return {"ok": False, "erro": msg, "ligacoes": 0}
 

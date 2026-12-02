@@ -55,8 +55,6 @@ def _alertas(eventos: dict, por_status: dict, fila: int, now: datetime, download
             if now - ultimo > timedelta(minutes=settings.alerta_webhook_minutos):
                 mins = int((now - ultimo).total_seconds() // 60)
                 add("atencao", "Webhook silencioso", f"Nenhum webhook há {mins} min em horário de operação.")
-        if not argus_client.campaign_ids():
-            add("atencao", "Polling desligado", "Defina ARGUS_CAMPAIGN_IDS para ativar o polling de segurança.")
 
     d = downloads or {}
     if d.get("tentativas_2h", 0) >= 3 and d.get("falhas_2h", 0) * 2 >= d["tentativas_2h"]:

@@ -1,15 +1,19 @@
 """Cliente da API Argus (doc-api-argus.pdf): auth por header Token-Signature."""
 import base64
+import logging
 import os
 import re
 import ssl
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
 import httpx
 
 from ..config import settings
+
+log = logging.getLogger("argus")
 
 
 TIMEOUT = 120  # segundos; a trava do download de gravação (services/audio.py) dura isso + 30 s
@@ -83,7 +87,30 @@ def _com_datas(caminho: str, inicio: datetime | None, fim: datetime | None, cons
 
 
 def campaign_ids() -> list[int]:
+    """Campanhas configuradas em ARGUS_CAMPAIGN_IDS (vazio = nenhuma configurada)."""
     return [int(x) for x in settings.argus_campaign_ids.split(",") if x.strip().isdigit()]
+
+
+_campanhas_api: tuple[float, list[int]] = (0.0, [])
+
+
+def campanhas_para_sincronizar() -> list[int]:
+    """As de ARGUS_CAMPAIGN_IDS; sem elas, as campanhas ativas da conta (pela API, guardadas por 1 h)."""
+    global _campanhas_api
+    if ids := campaign_ids():
+        return ids
+    if not settings.argus_token:
+        return []
+    quando, ids = _campanhas_api
+    if ids and time.monotonic() - quando < 3600:
+        return ids
+    try:
+        ids = [int(c["idCampanha"]) for c in listar_campanhas() if c.get("idCampanha") and c.get("ativo", True) is not False]
+    except Exception:  # noqa: BLE001 - quem chama registra a falha (sem campanhas = "Defina ARGUS_CAMPAIGN_IDS")
+        log.exception("não deu para listar as campanhas do Argus")
+        return ids
+    _campanhas_api = (time.monotonic(), ids)
+    return ids
 
 
 def listar_gravacoes(id_campanha: int, **filtros) -> list[dict]:
@@ -152,7 +179,7 @@ def _relatorio(caminho: str, chave: str, inicio: datetime | None, fim: datetime 
     if id_campanha is not None:
         tentativas = [[("POST", {**base, "idCampanha": id_campanha})], [("GET", {**base, "idCampanha": id_campanha})]]
     else:
-        camps = campaign_ids()
+        camps = campanhas_para_sincronizar()
         tentativas = [[("POST", base)]]
         if camps:
             tentativas.append([("POST", {**base, "idCampanha": c}) for c in camps])

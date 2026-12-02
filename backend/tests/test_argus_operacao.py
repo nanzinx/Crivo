@@ -143,3 +143,10 @@ def test_operador_repetido_no_argus_nao_quebra_a_sincronizacao(client, monkeypat
     with SessionLocal() as db:
         o = db.get(Operador, ponto.chave("CARLA API DUPLA"))
         assert (o.ativo, o.ramal, o.grupo) == (True, "7101", "EQUIPE NOVA"), "a conta ativa prevalece"
+
+
+def test_pausa_sem_nome_nao_derruba_o_dia():
+    """Visto em 02/12/2026: a 1ª linha de pausas veio com pausDesc e ocupadoDesc vazios e o dia inteiro falhava."""
+    sem_nome = dict(PAUSAS_REAIS[1], pausDesc="", ocupadoDesc="", tipoPausaDesc="")
+    linhas = argus_operacao.tabela_pausas([sem_nome, PAUSAS_REAIS[0]])
+    assert [l[3] for l in linhas[1:]] == ["Sem descrição", "NOVO LEAD"]
