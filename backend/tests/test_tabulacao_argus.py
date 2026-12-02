@@ -19,10 +19,7 @@ def _sync(monkeypatch, ligacoes, tabulacoes):
     monkeypatch.setattr(argus_client, "campaign_ids", lambda: [12])
     monkeypatch.setattr(argus_client, "ligacoes_detalhadas", lambda camp, a, b, m=None: iter(ligacoes))
     monkeypatch.setattr(argus_client, "tabulacoes_detalhadas", lambda camp, a, b, m=None: iter(tabulacoes))
-    from app import worker
-
-    monkeypatch.setattr(worker, "enqueue", lambda cid, force=False: True)
-    return sincronizador.sincronizar(ultimos_minutos=15)
+    return sincronizador.sincronizar(ultimos_minutos=15)  # não baixa gravação: nada a simular
 
 
 def test_relatorio_com_outro_nome_de_campo(monkeypatch):
@@ -75,5 +72,6 @@ def test_campos_do_relatorio_real_de_ligacoes(monkeypatch):
     with SessionLocal() as db:
         c = db.scalars(select(Call).where(Call.id_ligacao == 996031)).one()
         assert (c.tabulacao_operador, c.grupo_origem, c.tronco) == ("NÃO É O CLIENTE", "ROBSON - COMERCIAL", "4NET - BENCONSIG")
+        assert (c.status, c.audio_status, c.caminho_audio) == ("pendente_avaliacao", "nao_baixado", None)
         assert (c.tempo_reacao_operador, c.tipo_discagem, c.duracao_segundos) == (3, "PREDITIVO", 54)
     assert achar_tabulacao({"tabulacao": "", "categoriaTabulacao": "INSUCESSO"}) is None, "categoria não é a tabulação"

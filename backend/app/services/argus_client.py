@@ -1,6 +1,9 @@
 """Cliente da API Argus (doc-api-argus.pdf): auth por header Token-Signature."""
 import base64
+import os
+import re
 import ssl
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -9,8 +12,20 @@ import httpx
 from ..config import settings
 
 
+TIMEOUT = 120  # segundos; a trava do download de gravação (services/audio.py) dura isso + 30 s
+
+
 class ArgusError(RuntimeError):
     pass
+
+
+class GravacaoInexistente(ArgusError):
+    """O Argus respondeu, mas não tem a gravação (ligação antiga, apagada ou sem áudio)."""
+
+
+# Como o Argus diz que não tem a gravação (heurística: validar com uma ligação antiga)
+_NAO_TEM = re.compile(r"n[ãa]o (foi )?encontrad|inexistente|n[ãa]o existe|n[ãa]o possui|sem grava[çc]|"
+                      r"nenhuma grava[çc]|grava[çc][ãa]o indispon", re.I)
 
 
 def _client() -> httpx.Client:
@@ -20,7 +35,7 @@ def _client() -> httpx.Client:
     ctx.set_ciphers("DEFAULT:@SECLEVEL=1")
     return httpx.Client(
         base_url=settings.argus_base_url.rstrip("/"),
-        timeout=120,
+        timeout=TIMEOUT,
         verify=ctx,
         headers={"Token-Signature": settings.argus_token},
     )
@@ -202,19 +217,37 @@ def pausas_detalhadas(inicio: datetime | None = None, fim: datetime | None = Non
 
 
 def download_gravacao(id_campanha: int, id_ligacao: int, pre_atendimento: bool = False) -> Path:
-    """POST /cmd/downloadgravacao — salva em ARGUS_DOWNLOAD_DIR e devolve o caminho."""
+    """POST /cmd/downloadgravacao — salva em ARGUS_DOWNLOAD_DIR e devolve o caminho.
+
+    Escreve num arquivo `.part` e só então troca pelo definitivo (os.replace): quem lê nunca pega o arquivo pela
+    metade. Gravação que o Argus não tem levanta GravacaoInexistente (as demais falhas, ArgusError ou erro de rede).
+    """
     fmt = settings.argus_audio_format.upper()
     body = {"idCampanha": id_campanha, "idLigacao": id_ligacao, "formato": fmt,
             "preAtendimento": "S" if pre_atendimento else "N",
             "opcaoCanais": settings.argus_audio_channels, "base64": "S"}
     with _client() as c:
         r = c.post("/cmd/downloadgravacao", json=body)
-        verificar(r)
+        try:
+            verificar(r)
+        except ArgusError as e:
+            if _NAO_TEM.search(str(e)):
+                raise GravacaoInexistente(str(e)) from None
+            raise
         j = r.json()
-    if "arquivoBase64" not in j:
-        raise ArgusError(f"Resposta sem áudio: {str(j)[:200]}")
+    if j.get("codStatus", 1) < 1:
+        desc = j.get("descStatus") or "o Argus recusou o download"
+        raise (GravacaoInexistente if _NAO_TEM.search(desc) else ArgusError)(desc)
+    if not j.get("arquivoBase64"):
+        raise GravacaoInexistente(f"Resposta sem áudio: {str(j)[:200]}")
     out_dir = Path(settings.argus_download_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"c{id_campanha}_id{id_ligacao}{'_pre' if pre_atendimento else ''}.{fmt.lower()}"
-    out.write_bytes(base64.b64decode(j["arquivoBase64"]))
+    parcial = out.with_name(f"{out.name}.{os.getpid()}-{threading.get_ident()}.part")
+    try:
+        parcial.write_bytes(base64.b64decode(j["arquivoBase64"]))
+        os.replace(parcial, out)
+    except BaseException:
+        parcial.unlink(missing_ok=True)
+        raise
     return out

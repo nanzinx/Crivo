@@ -25,7 +25,7 @@ import { PAPEIS_SISTEMA, SoPara } from "@/components/so-para";
 import { Button, Card, Empty, Pill, Skeleton } from "@/components/ui/primitives";
 import { AnimatedNumber } from "@/components/ui/stat-tile";
 import { api, type Evento, type Saude } from "@/lib/api";
-import { cn, fmtAgo, fmtDateTime, fmtInt, isoDate } from "@/lib/utils";
+import { AUDIO_LABEL, cn, fmtAgo, fmtBytes, fmtDateTime, fmtInt, fmtSeg, isoDate } from "@/lib/utils";
 
 export default function SaudePage() {
   return (
@@ -67,10 +67,10 @@ function SaudeConteudo() {
           <Alertas alertas={data.alertas} />
 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Contador label="Na fila agora" value={data.fila.tamanho} icon={<Loader2 className={cn("h-4 w-4", data.fila.tamanho > 0 && "animate-spin")} />} />
+            <Contador label="Pedidos ao Argus na fila" value={data.fila.tamanho} icon={<Loader2 className={cn("h-4 w-4", data.fila.tamanho > 0 && "animate-spin")} />} />
             <Contador label="Recebidas em 24h" value={data.recebidas_24h} icon={<Inbox className="h-4 w-4" />} />
             <Contador label="Aguardando avaliação" value={data.aguardando_avaliacao} icon={<PlayCircle className="h-4 w-4" />} />
-            <Contador label="Erro no download" value={data.status_ligacoes.erro} icon={<XCircle className="h-4 w-4" />} tone={data.status_ligacoes.erro ? "critical" : undefined} />
+            <Contador label="Falhas de download (24 h)" value={data.audio?.downloads.falhas_24h ?? 0} icon={<XCircle className="h-4 w-4" />} tone={data.audio?.downloads.falhas_24h ? "critical" : undefined} />
             <Contador label="Avaliadas" value={data.status_ligacoes.avaliada} icon={<CheckCircle2 className="h-4 w-4" />} tone="good" />
           </section>
 
@@ -79,9 +79,11 @@ function SaudeConteudo() {
               <Integracoes data={data} />
             </Card>
             <Card title="Ações" subtitle="Alimentar e processar a base" className="lg:col-span-2">
-              <Acoes onDone={refresh} pendentes={data.status_ligacoes.pendente + data.status_ligacoes.erro} />
+              <Acoes onDone={refresh} pendentes={data.audio?.por_estado.falhou ?? 0} />
             </Card>
           </div>
+
+          {data.audio && <DownloadSobDemanda a={data.audio} />}
 
           <Card title="Erros recentes" subtitle="Ligações que falharam — reprocesse após corrigir a causa">
             {data.erros_recentes.length === 0 ? (
@@ -267,7 +269,7 @@ function Acoes({ onDone, pendentes }: { onDone: () => void; pendentes: number })
     const p = (r as { pasta?: { novas?: number; vinculadas?: number }; cruzamento?: { linhas_enriquecidas?: number } });
     return `Importação concluída: ${p.pasta?.novas ?? 0} novas, ${p.pasta?.vinculadas ?? 0} vinculadas, ${p.cruzamento?.linhas_enriquecidas ?? 0} cruzadas`;
   });
-  const processar = useAcao(api.processarPendentes, onDone, (r) => `${r.enfileiradas} gravações na fila de download`);
+  const processar = useAcao(api.processarPendentes, onDone, (r) => `${r.enfileiradas} gravações pedidas de novo ao Argus`);
   const recentes = useAcao(() => api.sincronizarArgus({ ultimos_minutos: 15 }), onDone, (r) => `${r.ligacoes} ligações recebidas do Argus`);
   const operadores = useAcao(api.sincronizarOperadores, onDone, (r) => `${r.operadores} operadores atualizados · ${r.ligacoes_com_equipe} ligações ganharam equipe`);
   const backfill = useAcao(() => api.sincronizarArgus({ data_inicio: ini, data_fim: fim }), onDone, (r) => `${r.ligacoes} ligações recebidas do Argus`);
@@ -319,7 +321,7 @@ function Acoes({ onDone, pendentes }: { onDone: () => void; pendentes: number })
 
       <div className="flex min-w-0 flex-col gap-2">
         <Acao icon={<FolderInput className="h-4 w-4" />} title="Importar acervo local" desc="Pasta de gravações + relatórios configurados no .env" onClick={() => importar.mutate()} loading={importar.isPending} />
-        <Acao icon={<Upload className="h-4 w-4" />} title="Baixar gravações pendentes" desc={`${fmtInt(pendentes)} ligações sem gravação ou com erro no download`} onClick={() => processar.mutate()} loading={processar.isPending} />
+        <Acao icon={<Upload className="h-4 w-4" />} title="Tentar de novo os downloads com falha" desc={`${fmtInt(pendentes)} gravações falharam ao vir do Argus (últimas 24 h)`} onClick={() => processar.mutate()} loading={processar.isPending} />
         <Acao icon={<CloudDownload className="h-4 w-4" />} title="Buscar no Argus (15 min)" desc="Puxa as ligações mais recentes agora" onClick={() => recentes.mutate()} loading={recentes.isPending} />
         <Acao icon={<Users className="h-4 w-4" />} title="Atualizar operadores e equipes" desc="Busca no Argus quem está em cada equipe e o supervisor" onClick={() => operadores.mutate()} loading={operadores.isPending} />
       </div>
@@ -351,5 +353,55 @@ function Acao({ icon, title, desc, onClick, loading }: { icon: ReactNode; title:
         <span className="block truncate text-xs text-ink-muted">{desc}</span>
       </span>
     </button>
+  );
+}
+
+/** Gravações baixadas do Argus só quando alguém ouve, avalia ou exporta; apagadas depois de 48 h sem uso. */
+function DownloadSobDemanda({ a }: { a: NonNullable<Saude["audio"]> }) {
+  const d = a.downloads;
+  return (
+    <Card title="Download sob demanda" subtitle={`Quanto o Argus demora para entregar uma gravação · arquivos apagados ${a.retencao_horas} h depois do último acesso`}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Medida label="Tempo típico (p50)" valor={fmtSeg(d.p50_s)} />
+        <Medida label="Quase sempre abaixo de (p95)" valor={fmtSeg(d.p95_s)} />
+        <Medida label="Mais lento" valor={fmtSeg(d.max_s)} />
+        <Medida label="Downloads em 7 dias" valor={fmtInt(d.n_7d)} />
+        <Medida label="No servidor agora" valor={`${fmtInt(a.no_disco.arquivos)} · ${fmtBytes(a.no_disco.bytes)}`} />
+        <Medida label="Falhas (24 h)" valor={fmtInt(d.falhas_24h)} />
+        <Medida label="Argus sem gravação (24 h)" valor={fmtInt(d.indisponiveis_24h)} />
+        <Medida label="Retenção" valor={`${a.retencao_horas} h sem uso`} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2 text-xs">
+        {Object.entries(a.por_estado).map(([k, n]) => (
+          <Pill key={k} tone={k === "falhou" || k === "indisponivel" ? "critical" : k === "disponivel" ? "good" : "neutral"}>
+            {AUDIO_LABEL[k] ?? k}: {fmtInt(n)}
+          </Pill>
+        ))}
+      </div>
+      {d.ultimos.length > 0 && (
+        <ul className="mt-4 divide-y divide-line text-xs">
+          {d.ultimos.map((u, i) => (
+            <li key={i} className="grid grid-cols-[110px_1fr_auto] gap-3 py-2 sm:grid-cols-[130px_90px_1fr_auto]">
+              <span className="num text-ink-muted">{fmtDateTime(u.em)}</span>
+              <span className={cn("num", u.ok ? "text-ink-2" : "text-critical")}>{u.ok ? fmtSeg(u.segundos) : "falhou"}</span>
+              <span className="hidden truncate text-ink-muted sm:block">
+                {u.usuario ?? "sistema"} · {u.motivo ?? "—"}
+                {u.erro ? ` · ${u.erro}` : ""}
+              </span>
+              <span className="num text-ink-muted">{u.ok ? fmtBytes(u.bytes) : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Medida({ label, valor }: { label: string; valor: string }) {
+  return (
+    <div className="rounded-xl bg-raised px-3 py-2">
+      <div className="text-[11px] text-ink-muted">{label}</div>
+      <div className="num mt-0.5 text-sm font-semibold">{valor}</div>
+    </div>
   );
 }

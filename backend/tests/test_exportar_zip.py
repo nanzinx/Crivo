@@ -1,6 +1,7 @@
 """Exportação das gravações em .zip, dividido em Equipe / Operador / Cliente / Tabulação."""
 import io
 import itertools
+import time
 import zipfile
 
 import openpyxl
@@ -13,8 +14,9 @@ from sqlalchemy import select
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import Call, Usuario
-from app.services import auth, equipes, exportar_zip
+from app.models import AudioDownload, Call, Usuario
+from app.services import argus_client, auth, equipes, exportar_zip
+from helpers import ArgusFalso
 
 _ids = itertools.count(980000)
 
@@ -115,3 +117,107 @@ def test_permissoes_e_equipe_do_supervisor(com_login, tmp_path):
     _entrar(com_login, "sup.zip@x.com", "supervisor", ["EQUIPE ZIP SUP"])
     z = _zip(com_login.get("/api/v1/calls/gravacoes.zip", params={"ids": f"{minha},{outra}"}))
     assert {n.split("/")[0] for n in z.namelist() if n.endswith(".mp3")} == {"EQUIPE ZIP SUP"}
+
+
+# --------------------------------------------------------------------------- gravações que faltam (sob demanda)
+@pytest.fixture
+def argus(monkeypatch, tmp_path):
+    pasta = tmp_path / "argus"
+    pasta.mkdir()
+    monkeypatch.setattr(settings, "argus_download_dir", str(pasta))
+    falso = ArgusFalso(pasta)
+    monkeypatch.setattr(argus_client, "download_gravacao", falso)
+    return falso
+
+
+def _no_argus(tmp_path, **kw) -> int:
+    """Ligação com a gravação só no Argus (ainda não baixada)."""
+    return _call(tmp_path, audio=False, id_campanha=7, origem="argus", audio_status="nao_baixado", **kw)
+
+
+def _carregar(ids) -> list[Call]:
+    with SessionLocal() as db:
+        return db.scalars(select(Call).where(Call.id.in_(ids))).all()
+
+
+def test_zip_baixa_do_argus_as_que_faltam_e_lista_o_motivo(client, tmp_path, argus):
+    ids = [_call(tmp_path), _no_argus(tmp_path), _no_argus(tmp_path), _no_argus(tmp_path), _call(tmp_path, audio=False)]
+    no_disco, baixar, nao_tem, falha, sem = (c.id_ligacao for c in sorted(_carregar(ids), key=lambda c: c.id))
+    argus.erros = {nao_tem: argus_client.GravacaoInexistente("Gravação não encontrada"),
+                   falha: argus_client.ArgusError("timeout no Argus")}
+    z = _zip(client.get("/api/v1/calls/gravacoes.zip", params={"ids": ",".join(map(str, ids))}))
+    mp3 = [n for n in z.namelist() if n.endswith(".mp3")]
+    assert len(mp3) == 2 and any(f"lig{baixar}" in n for n in mp3) and any(f"lig{no_disco}" in n for n in mp3)
+    ws = openpyxl.load_workbook(io.BytesIO(z.read("lista_gravacoes.xlsx")))["Gravações"]
+    motivo = {r[2]: r[11] for r in ws.iter_rows(min_row=2, values_only=True) if r[2]}
+    assert motivo[nao_tem] == "o Argus não tem esta gravação"
+    assert motivo[falha].startswith("falha no download do Argus") and "timeout no Argus" in motivo[falha]
+    assert motivo[sem] == "sem gravação no servidor"
+    assert sorted(argus.chamadas) == sorted([baixar, nao_tem, falha]), "só busca no Argus o que falta"
+    with SessionLocal() as db:
+        regs = db.scalars(select(AudioDownload).where(AudioDownload.call_id.in_(ids))).all()
+    assert len(regs) == 3 and {r.motivo for r in regs} == {"zip"}
+
+
+def test_zip_baixa_no_maximo_4_ao_mesmo_tempo(tmp_path, argus, monkeypatch):
+    monkeypatch.setattr(settings, "zip_download_concorrencia", 4)
+    argus.atraso = 0.15
+    calls = _carregar([_no_argus(tmp_path) for _ in range(10)])
+    passos = []
+    faltas = exportar_zip.baixar_faltantes(calls, progresso=lambda feitas, total: passos.append((feitas, total)))
+    assert faltas == {} and len(argus.chamadas) == 10
+    assert 1 < argus.max_ativos <= 4
+    assert passos[0] == (0, 10) and passos[-1] == (10, 10)
+
+
+def test_disjuntor_para_quando_o_argus_cai(tmp_path, argus, monkeypatch):
+    monkeypatch.setattr(settings, "zip_download_concorrencia", 1)
+    argus.erro = argus_client.ArgusError("503 Argus fora do ar")
+    faltas = exportar_zip.baixar_faltantes(_carregar([_no_argus(tmp_path) for _ in range(14)]))
+    assert len(argus.chamadas) == exportar_zip.DISJUNTOR == 10, "não insiste com o Argus fora"
+    assert len(faltas) == 14 and sum("interrompido" in m for m in faltas.values()) == 4
+
+
+def test_prazo_esgotado_sai_com_o_que_deu_tempo(tmp_path, argus):
+    faltas = exportar_zip.baixar_faltantes(_carregar([_no_argus(tmp_path) for _ in range(3)]), prazo_s=-1)
+    assert argus.chamadas == [] and len(faltas) == 3 and all("prazo" in m for m in faltas.values())
+
+
+def _esperar_job(c, job_id, segundos=15) -> dict:
+    fim = time.time() + segundos
+    while True:
+        j = c.get(f"/api/v1/calls/gravacoes-zip/{job_id}").json()
+        if j["status"] in ("pronto", "erro") or time.time() > fim:
+            return j
+        time.sleep(0.05)
+
+
+def test_job_do_zip_tem_dono_e_limite(com_login, tmp_path, argus):
+    argus.atraso = 1.5  # os jobs ficam montando enquanto o teste pede outros
+    ids = ",".join(str(_no_argus(tmp_path, grupo_origem="EQUIPE JOB")) for _ in range(2))
+    url = "/api/v1/calls/gravacoes-zip"
+    _entrar(com_login, "leitura.job@x.com", "leitura")
+    assert com_login.post(url, params={"ids": ids}).status_code == 403
+    _entrar(com_login, "ana.job@x.com", "monitora")
+    r = com_login.post(url, params={"ids": ids})
+    assert r.status_code == 202, r.text
+    ana = r.json()
+    assert ana["total"] == 2 and ana["status"] in ("na_fila", "baixando") and ana["dono"] == "Pessoa Zip"
+    assert com_login.post(url, params={"ids": ids}).status_code == 429, "um por pessoa"
+    assert com_login.get(f"{url}/{ana['id']}/arquivo").status_code == 409, "ainda montando"
+    _entrar(com_login, "bia.job@x.com", "monitora")
+    assert com_login.get(f"{url}/{ana['id']}").status_code == 404, "o .zip é de quem pediu"
+    assert com_login.get(f"{url}/{ana['id']}/arquivo").status_code == 404
+    bia = com_login.post(url, params={"ids": ids})
+    assert bia.status_code == 202
+    _entrar(com_login, "sup.job@x.com", "supervisor", ["EQUIPE JOB"])
+    r = com_login.post(url, params={"ids": ids})
+    assert r.status_code == 429 and "2 arquivos" in r.json()["detail"], "dois no servidor ao mesmo tempo"
+
+    _entrar(com_login, "admin.job@x.com", "admin")  # o administrador acompanha qualquer um
+    j = _esperar_job(com_login, ana["id"])
+    assert (j["status"], j["incluidas"], j["sem_audio"], j["a_baixar"], j["baixadas"]) == ("pronto", 2, 0, 2, 2)
+    z = _zip(com_login.get(f"{url}/{ana['id']}/arquivo"))
+    assert len([n for n in z.namelist() if n.endswith(".mp3")]) == 2
+    assert _esperar_job(com_login, bia.json()["id"])["status"] == "pronto"
+    assert len(argus.chamadas) == 2, "os dois jobs pediram as mesmas: uma vez cada no Argus"

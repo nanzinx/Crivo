@@ -60,6 +60,7 @@ import {
   DESLIG_LABEL,
 } from "@/lib/utils";
 import { AnalisePainel, Ondas, useEscuta, type Escuta } from "./audio-lados";
+import { useAudio } from "@/lib/use-audio";
 import { ESTADOS, MARCA_COR, calcular, notaTone, secaoAplica } from "./calculo";
 
 const DESFECHOS: { v: Desfecho; label: string; dica: string }[] = [
@@ -258,7 +259,9 @@ export function AvaliacaoView({
   const [duracao, setDuracao] = useState(call.duracao_segundos ?? 0);
   const [tocando, setTocando] = useState(false);
   const [vel, setVel] = useState(1);
-  const temAudio = Boolean(call.tem_audio);
+  // a gravação é buscada no Argus ao abrir a avaliação; o player aparece quando ela chega
+  const gravacao = useAudio(call.id, { preparar: true, motivo: "avaliar", ativo: Boolean(call.tem_audio) });
+  const temAudio = Boolean(call.tem_audio) && gravacao.pronto;
   const ir = (s: number) => {
     const t = Math.max(0, Math.min(s, duracao || s));
     if (audio.current && temAudio) audio.current.currentTime = t;
@@ -540,6 +543,19 @@ export function AvaliacaoView({
                   onPlay={() => setTocando(true)}
                   onPause={() => setTocando(false)}
                 />
+              ) : call.tem_audio && !gravacao.falhou ? (
+                <p className="mb-2 flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5 text-[11px] text-ink-2" role="status">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando a gravação no Argus… <span className="num">{gravacao.segundos}s</span>
+                </p>
+              ) : call.tem_audio ? (
+                <p className="mb-2 flex items-center gap-2 rounded-lg bg-critical/10 px-2.5 py-1.5 text-[11px] text-critical" role="alert">
+                  <span className="flex-1">{gravacao.info?.erro || gravacao.info?.mensagem || "Não foi possível buscar a gravação."}</span>
+                  {gravacao.info?.pode_tentar_de_novo !== false && (
+                    <button onClick={gravacao.tentarDeNovo} className="font-medium underline underline-offset-2">
+                      Tentar de novo
+                    </button>
+                  )}
+                </p>
               ) : (
                 <p className="mb-2 rounded-lg bg-warn/15 px-2.5 py-1.5 text-[11px] text-ink-2">
                   Sem gravação disponível: arraste o cursor para marcar os
@@ -624,6 +640,7 @@ export function AvaliacaoView({
 
             <AnalisePainel
               call={call}
+              pronto={temAudio}
               escuta={escuta}
               setEscuta={setEscuta}
               leitura={leitura}

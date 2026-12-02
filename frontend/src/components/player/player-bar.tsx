@@ -1,7 +1,8 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { Pause, Play, Rewind, FastForward, SkipBack, SkipForward, X } from "lucide-react";
+import { Loader2, Pause, Play, RotateCcw, Rewind, FastForward, SkipBack, SkipForward, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { CategoryBadge } from "@/components/ui/primitives";
 import { cn, fmtClock } from "@/lib/utils";
 import { usePlayer } from "./player-context";
@@ -12,6 +13,7 @@ export function PlayerBar() {
   const p = usePlayer();
   const c = p.current;
   const pct = p.duration ? (p.time / p.duration) * 100 : 0;
+  const decorrido = useDecorrido(p.buscandoDesde);
 
   return (
     <AnimatePresence>
@@ -51,7 +53,7 @@ export function PlayerBar() {
                   aria-label={p.playing ? "Pausar (espaço)" : "Tocar (espaço)"}
                   className="grid h-10 w-10 place-items-center rounded-full bg-ink text-surface transition active:scale-95"
                 >
-                  {p.playing ? <Pause className="h-[18px] w-[18px]" /> : <Play className="ml-0.5 h-[18px] w-[18px]" />}
+                  {p.carga === "buscando" ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : p.playing ? <Pause className="h-[18px] w-[18px]" /> : <Play className="ml-0.5 h-[18px] w-[18px]" />}
                 </button>
                 <IconBtn onClick={() => p.skip(5)} label="Avançar 5s (→)">
                   <FastForward className="h-4 w-4" />
@@ -66,12 +68,28 @@ export function PlayerBar() {
                   <span className="truncate text-sm font-medium">{c.cliente_identificado || c.nome_esperado || "Sem nome"}</span>
                   <span className="hidden truncate text-xs text-ink-muted sm:inline">· {c.operador_nome}</span>
                 </div>
-                <div className="flex items-center gap-3">
-                  <CategoryBadge code={c.categoria} className="text-ink-2" />
-                  <span className="num text-xs text-ink-muted">
-                    {fmtClock(p.time)} / {fmtClock(p.duration)}
-                  </span>
-                </div>
+                {p.carga === "buscando" ? (
+                  <div className="flex items-center gap-2 text-xs text-ink-muted" role="status">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>
+                      Buscando a gravação no Argus… <span className="num">{decorrido}s</span>
+                    </span>
+                  </div>
+                ) : p.carga === "erro" ? (
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-critical" role="alert">
+                    <span className="truncate">{p.erro}</span>
+                    <button onClick={p.tentarDeNovo} className="inline-flex shrink-0 items-center gap-1 font-medium underline underline-offset-2">
+                      <RotateCcw className="h-3 w-3" /> Tentar de novo
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <CategoryBadge code={c.categoria} className="text-ink-2" />
+                    <span className="num text-xs text-ink-muted">
+                      {fmtClock(p.time)} / {fmtClock(p.duration)}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <button
@@ -90,6 +108,18 @@ export function PlayerBar() {
       )}
     </AnimatePresence>
   );
+}
+
+/** Segundos desde `desde` (atualiza a cada segundo). */
+function useDecorrido(desde: number | null) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!desde) return;
+    setAgora(Date.now());
+    const t = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [desde]);
+  return desde ? Math.max(0, Math.round((agora - desde) / 1000)) : 0;
 }
 
 function IconBtn({ children, onClick, label, className }: { children: React.ReactNode; onClick: () => void; label: string; className?: string }) {

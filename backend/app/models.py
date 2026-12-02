@@ -37,9 +37,17 @@ class Call(Base):
     direcionado: Mapped[int | None] = mapped_column(Integer, default=0)
     pre_atendimento: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Ciclo de vida: pendente (aguardando o áudio) -> pendente_avaliacao -> em_avaliacao -> avaliada | nao_avaliavel;
-    # erro = falha no download da gravação. Ver services/avaliacoes.py.
+    # Ciclo de vida: pendente (sem gravação conhecida) -> pendente_avaliacao -> em_avaliacao -> avaliada | nao_avaliavel.
+    # `erro` só existe em dados antigos. Ver services/avaliacoes.py.
     status: Mapped[str] = mapped_column(String(20), default="pendente", index=True)
+    # Gravação sob demanda (services/audio.py): nao_baixado | baixando | disponivel | falhou | indisponivel | expirado
+    audio_status: Mapped[str | None] = mapped_column(String(20), index=True)
+    audio_baixado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    audio_ultimo_acesso_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)  # conta a retenção
+    audio_baixando_ate: Mapped[datetime | None] = mapped_column(DateTime)  # trava do download; expira sozinha
+    audio_erro: Mapped[str | None] = mapped_column(Text)
+    audio_erro_em: Mapped[datetime | None] = mapped_column(DateTime)
+    audio_expirado_em: Mapped[datetime | None] = mapped_column(DateTime)
     # Resultado da ligação: cópia do que a monitora registrou na avaliação finalizada (avaliacao_id)
     categoria: Mapped[str | None] = mapped_column(String(40), index=True)
     subcategoria: Mapped[str | None] = mapped_column(String(60), index=True)
@@ -69,6 +77,28 @@ class Call(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
     __table_args__ = (Index("ix_calls_data_cat", "data_ligacao", "categoria"),)
+
+
+class AudioDownload(Base):
+    """Cada download de gravação do Argus: quem pediu e por quê (LGPD) e quanto demorou (Saúde).
+
+    resultado: disponivel | falhou | indisponivel. motivo: ouvir | avaliar | analisar | zip | reprocessar | tentar_de_novo.
+    """
+
+    __tablename__ = "audio_downloads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id"), index=True)
+    iniciado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    concluido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    segundos: Mapped[float | None] = mapped_column(Float)
+    bytes: Mapped[int | None] = mapped_column(Integer)
+    ok: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    resultado: Mapped[str | None] = mapped_column(String(20))
+    motivo: Mapped[str | None] = mapped_column(String(20))
+    usuario_id: Mapped[int | None] = mapped_column(Integer)
+    usuario_nome: Mapped[str | None] = mapped_column(String(80))
+    erro: Mapped[str | None] = mapped_column(Text)
 
 
 class ContactIdentity(Base):

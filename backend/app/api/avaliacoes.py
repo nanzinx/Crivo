@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Avaliacao, Call, Parametro, ScriptModelo, ScriptVersao, agora
-from ..services import avaliacoes, equipes, script, supervisao
+from ..services import audio, avaliacoes, equipes, script, supervisao
 from .auth import escopo_equipe, exigir_papel
 
 router = APIRouter(prefix="/api/v1", tags=["avaliacoes"])
@@ -302,7 +302,8 @@ def fila(request: Request, operador: str | None = None, data_inicio: date | None
             "id": c.id, "id_ligacao": c.id_ligacao, "data_ligacao": c.data_ligacao.isoformat() if c.data_ligacao else None,
             "duracao_segundos": c.duracao_segundos, "operador_nome": c.operador_nome,
             "tabulacao_operador": c.tabulacao_operador, "grupo": c.grupo_origem, "status": c.status,
-            "tem_audio": bool(c.caminho_audio),
+            "tem_audio": (estado_audio := audio.estado(c)) != audio.INDISPONIVEL,
+            "audio_estado": estado_audio,  # a gravação é baixada do Argus quando a monitora abre a ligação
             "rascunho": {"monitora": a.monitora_nome, "trava": a.trava_nome if avaliacoes.trava_ativa(a) else None,
                          "minha": avaliacoes.trava_ativa(a) and avaliacoes.e_minha(a, u)} if a else None,
         })

@@ -14,7 +14,7 @@ from . import notificacoes, ponto
 from .planilha import (DATAHORA, DECIMAL, DURACAO, HORA, INTEIRO, PCT, AMBAR, AMBAR_SUAVE, Coluna, Destaque, Pasta,
                        seg, sim_nao)
 
-STATUS = {"pendente": "Aguardando gravação", "pendente_avaliacao": "Aguardando avaliação",
+STATUS = {"pendente": "Sem gravação", "pendente_avaliacao": "Aguardando avaliação",
           "em_avaliacao": "Em avaliação", "avaliada": "Avaliada", "nao_avaliavel": "Não avaliável",
           "erro": "Erro no download"}
 GRAVIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
@@ -212,10 +212,12 @@ def ponto_dia(linhas: list, dia: date, completo: bool, grupo: str | None, autor:
 
 
 # --------------------------------------------------------------------------- lista do .zip
-def lista_gravacoes(itens: list[tuple[Call, Avaliacao | None, str, bool]], autor: str | None) -> bytes:
-    """`itens` = (ligação, avaliação, caminho no .zip, tem gravação). Os links abrem o áudio na pasta extraída."""
+def lista_gravacoes(itens: list[tuple], autor: str | None) -> bytes:
+    """`itens` = (ligação, avaliação, caminho no .zip, tem gravação[, por que ficou de fora]). Os links abrem o áudio
+    na pasta extraída; a que ficou de fora mostra o motivo (sem gravação, o Argus não tem, falha no download...)."""
+    itens = [(*i, None)[:5] for i in itens]
     p = Pasta("Gravações exportadas", "Pastas: Equipe / Operador / Cliente / Tabulação", autor)
-    incl = sum(1 for *_, ok in itens if ok)
+    incl = sum(1 for *_, ok, _m in itens if ok)
     p.indicadores([("Ligações", len(itens), INTEIRO), ("Gravações no arquivo", incl, INTEIRO),
                    ("Sem gravação", len(itens) - incl, INTEIRO),
                    ("Equipes", len({c.grupo_origem for c, *_ in itens}), INTEIRO),
@@ -230,9 +232,10 @@ def lista_gravacoes(itens: list[tuple[Call, Avaliacao | None, str, bool]], autor
                c.operador_nome or "", c.cliente_identificado or c.nome_esperado or "", c.telefone or "",
                c.tabulacao_operador or "", label_cat(c.categoria) if c.categoria else "",
                a.nota if a and a.nota is not None else None, seg(c.duracao_segundos),
-               caminho if ok else "sem gravação no servidor"] for c, a, caminho, ok in itens]
+               caminho if ok else (motivo or "sem gravação no servidor")] for c, a, caminho, ok, motivo in itens]
     p.tabela("Gravações", colunas, linhas, destaques=[Destaque('$A2="—"', AMBAR_SUAVE, AMBAR, False)],
-             escala_cor=(10, 40, 70, 100), legenda="Amarelo: ligação sem gravação no servidor (não está no .zip).")
+             escala_cor=(10, 40, 70, 100),
+             legenda="Amarelo: gravação que não está no .zip; a última coluna diz por quê.")
     por = Counter((c.grupo_origem or "Sem equipe", c.operador_nome or "Sem operador") for c, *_ in itens)
     aba = p.tabela("Por operador", [Coluna("Equipe", 24), Coluna("Operador", 28),
                                     Coluna("Ligações", 11, INTEIRO, "center", total="soma")],

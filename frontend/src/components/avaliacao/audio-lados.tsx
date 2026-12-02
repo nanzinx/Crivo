@@ -139,12 +139,15 @@ const ICONE: Record<string, typeof PhoneOff> = {
 /** Painel "Análise do áudio": sugestão (nunca decisão), quanto cada lado falou e o seletor de escuta. */
 export function AnalisePainel({
   call,
+  pronto = true,
   escuta,
   setEscuta,
   leitura,
   onUsarSugestao,
 }: {
   call: Call;
+  /** a gravação já chegou do Argus (a análise precisa do arquivo) */
+  pronto?: boolean;
   escuta: Escuta;
   setEscuta: (e: Escuta) => void;
   leitura: boolean;
@@ -157,15 +160,22 @@ export function AnalisePainel({
     onSuccess: (r) => qc.setQueryData(["call", call.id], r),
     onError: (e) => toast.error((e as Error).message),
   });
-  // gravação baixada antes desta função: analisa sozinha ao abrir (uma vez)
+  // a análise roda no primeiro download; se a gravação chegou sem ela, analisa sozinha (uma vez)
   const pediu = useRef(false);
   useEffect(() => {
-    if (call.tem_audio && !a && !pediu.current) {
+    if (pronto && call.tem_audio && !a && !pediu.current) {
       pediu.current = true;
       analisar.mutate();
     }
-  }, [call.tem_audio, a, analisar]);
+  }, [pronto, call.tem_audio, a, analisar]);
   if (!call.tem_audio) return null;
+  if (!pronto && !a) {
+    return (
+      <p className="mt-3 rounded-xl border border-dashed border-line p-3 text-xs text-ink-muted">
+        A análise do áudio aparece depois que a gravação chegar do Argus.
+      </p>
+    );
+  }
   if (analisar.isPending && !a) {
     return (
       <p className="mt-3 flex items-center gap-2 rounded-xl border border-dashed border-line p-3 text-xs text-ink-muted">

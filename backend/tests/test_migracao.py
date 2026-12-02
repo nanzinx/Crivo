@@ -84,7 +84,8 @@ def _estado(eng) -> dict:
     with eng.connect() as conn:
         calls = {r.id: r for r in conn.execute(text(
             "SELECT id, status, categoria, subcategoria, divergencia_tabulacao, divergencia_gravidade, "
-            "pediu_nao_ligar, erro, avaliacao_id, confianca, transcricao, categoria_ia, precisa_revisao "
+            "pediu_nao_ligar, erro, avaliacao_id, confianca, transcricao, categoria_ia, precisa_revisao, "
+            "audio_status, audio_erro "
             "FROM calls ORDER BY id"))}
         avals = conn.execute(text("SELECT id, call_id, status, origem, categoria, subcategoria, monitora_nome, "
                                   "finalizada_em FROM avaliacoes ORDER BY id")).all()
@@ -114,14 +115,17 @@ def test_migracao_do_banco_com_ia(banco_antigo):
         assert not c[i].divergencia_tabulacao and c[i].divergencia_gravidade is None, i
         assert not c[i].pediu_nao_ligar and not c[i].precisa_revisao and c[i].erro is None, i
         assert c[i].avaliacao_id is None, i
-    assert c[4].status == "erro" and c[4].erro == "download: 404"
-    assert c[6].status == "pendente"
+    # 002: o download que falhou volta para a fila (sem campanha não dá para baixar de novo: indisponível)
+    assert c[4].status == "pendente_avaliacao" and c[4].erro is None
+    assert (c[4].audio_status, c[4].audio_erro) == ("indisponivel", "download: 404")
+    assert c[6].status == "pendente" and c[6].audio_status is None, "sem campanha nem arquivo: segue pendente"
     assert c[7].status == "pendente_avaliacao", "já tem o áudio: só falta a monitora"
+    assert c[7].audio_status == "indisponivel", "o arquivo sumiu e não há como baixar do Argus"
 
     # dados antigos de IA continuam no banco (ocultos), até alguém rodar scripts/limpar_dados_ia.py
     assert c[2].confianca == 0.9 and c[2].transcricao and c[2].categoria_ia == "SEM_INTERESSE"
     assert e["ia_uso"] == 1
-    assert "001_monitoria_humana" in e["migracoes"]
+    assert {"001_monitoria_humana", "002_audio_sob_demanda"} <= set(e["migracoes"])
 
 
 def test_migracao_e_idempotente(banco_antigo):
@@ -132,6 +136,7 @@ def test_migracao_e_idempotente(banco_antigo):
     assert [tuple(r) for r in antes["avals"]] == [tuple(r) for r in depois["avals"]]
     assert {k: tuple(v) for k, v in antes["calls"].items()} == {k: tuple(v) for k, v in depois["calls"].items()}
     assert depois["migracoes"].count("001_monitoria_humana") == 1
+    assert depois["migracoes"].count("002_audio_sob_demanda") == 1
 
 
 def test_banco_novo_registra_a_migracao_sem_fazer_nada():

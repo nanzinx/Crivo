@@ -21,18 +21,20 @@ def _janelas(data_inicio: date | None, data_fim: date | None) -> list[tuple[date
 
 def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = None,
                 data_fim: date | None = None, chave: str = status.SYNC_MANUAL) -> dict:
-    """Busca /report/ligacoesdetalhadas de todas as campanhas, faz upsert e enfileira o download da gravação."""
-    from .. import worker
+    """Busca /report/ligacoesdetalhadas de todas as campanhas e faz upsert (as ligações vão para a fila da monitora).
+
+    Não baixa as gravações: elas são buscadas no Argus sob demanda, quando alguém ouve, avalia ou exporta.
+    """
     from ..api.webhooks import upsert_from_argus
 
     ids = argus_client.campaign_ids()
     if not ids:
         msg = "Defina ARGUS_CAMPAIGN_IDS"
         status.registrar(chave, False, msg)
-        return {"ok": False, "erro": msg, "ligacoes": 0, "enfileiradas": 0}
+        return {"ok": False, "erro": msg, "ligacoes": 0}
 
     janelas = [(None, None)] if ultimos_minutos else _janelas(data_inicio, data_fim)
-    novos = enfileirados = 0
+    novos = 0
     campos: set[str] = set()
     sem_tab: list[int] = []
     completadas = 0
@@ -47,7 +49,6 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
                         call = upsert_from_argus(db, item)
                         if call:
                             novos += 1
-                            enfileirados += worker.enqueue(call.id)
                             if not call.tabulacao_operador:
                                 faltando.append(call)
                 if faltando:
@@ -56,14 +57,14 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
     except Exception as e:
         log.exception("falha ao sincronizar com o Argus")
         status.registrar(chave, False, f"{type(e).__name__}: {e}")
-        return {"ok": False, "erro": str(e), "ligacoes": novos, "enfileiradas": enfileirados}
+        return {"ok": False, "erro": str(e), "ligacoes": novos}
 
-    msg = f"{novos} ligações recebidas, {enfileirados} enfileiradas"
+    msg = f"{novos} ligações recebidas (gravações baixadas sob demanda)"
     if sem_tab:
         msg += (f" · {len(sem_tab)} sem tabulação no relatório de ligações ({completadas} completadas pelo relatório"
                 f" de tabulações). Campos recebidos: {', '.join(sorted(campos))}")
     status.registrar(chave, True, msg)
-    return {"ok": True, "ligacoes": novos, "enfileiradas": enfileirados, "sem_tabulacao": len(sem_tab),
+    return {"ok": True, "ligacoes": novos, "sem_tabulacao": len(sem_tab),
             "tabulacoes_completadas": completadas, "campos": sorted(campos)}
 
 

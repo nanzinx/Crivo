@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Avaliacao, Call
-from app.services import argus_client, local_ingestor, pipeline
+from app.services import argus_client, audio, local_ingestor, pipeline
 from helpers import wav
 
 
@@ -32,42 +32,50 @@ def _esperar_status(call_id: int, diferente_de: str, segundos: float = 5) -> Cal
 
 
 # --------------------------------------------------------------------------- chegada da ligação
-def test_ligacao_do_webhook_fica_pendente_de_avaliacao(client, monkeypatch, tmp_path):
-    audio = tmp_path / "g.mp3"
-    audio.write_bytes(b"\x00" * 64)
-    monkeypatch.setattr(argus_client, "download_gravacao", lambda camp, lig: audio)
+def test_ligacao_do_webhook_vai_para_a_fila_sem_baixar_a_gravacao(client, monkeypatch):
+    baixou = []
+    monkeypatch.setattr(argus_client, "download_gravacao", lambda camp, lig: baixou.append(lig))
     p = {"idTipoWebhook": 2, "idCampanha": 7, "idLigacao": 940001, "tempoLigacao": 42,
          "dataInicioLigacao": "2025-07-01 09:00:00", "tabulacaoDesc": "CLIENTE NÃO TEM INTERESSE"}
     r = client.post("/api/v1/webhooks/argus", json=p)
-    assert r.status_code == 200 and r.json()["enfileirado"] is True
-    c = _esperar_status(r.json()["id"], "pendente")
-    assert c.status == "pendente_avaliacao"
-    assert c.caminho_audio == str(audio) and c.erro is None
-    assert c.categoria is None and c.divergencia_tabulacao is False, "sem avaliação, não há resultado nem divergência"
+    assert r.status_code == 200 and r.json()["status"] == "pendente_avaliacao"
+    with SessionLocal() as db:
+        c = db.get(Call, r.json()["id"])
+        assert c.caminho_audio is None and c.audio_status == "nao_baixado" and c.erro is None
+        assert c.categoria is None and c.divergencia_tabulacao is False, "sem avaliação, não há resultado nem divergência"
+    time.sleep(0.2)
+    assert baixou == [], "a gravação só é baixada quando alguém ouve, avalia ou exporta"
 
 
-def test_falha_no_download_marca_erro(monkeypatch):
+def test_webhook_de_ligacao_em_andamento_fica_pendente(client):
+    p = {"idTipoWebhook": 1, "idCampanha": 7, "idLigacao": 940002, "dataInicioLigacao": "2025-07-01 09:00:00"}
+    r = client.post("/api/v1/webhooks/argus", json=p)
+    assert r.status_code == 200 and r.json()["status"] == "pendente"
+    p["idTipoWebhook"] = 2  # a tabulação chega: ligação encerrada
+    assert client.post("/api/v1/webhooks/argus", json=p).json()["status"] == "pendente_avaliacao"
+
+
+def test_falha_no_download_marca_o_audio_e_a_ligacao_segue_na_fila(monkeypatch):
     def _explode(*a, **k):
-        raise argus_client.ArgusError("gravação não encontrada")
+        raise argus_client.ArgusError("503 em /cmd/downloadgravacao: Argus em manutenção")
 
     monkeypatch.setattr(argus_client, "download_gravacao", _explode)
+    cid = _call(id_ligacao=940101, origem="argus", id_campanha=7, caminho_audio=None)
+    assert audio.baixar(cid, "ouvir") == "falhou"
     with SessionLocal() as db:
-        c = Call(id_ligacao=940101, origem="argus", id_campanha=7, status="pendente")
-        db.add(c)
-        db.commit()
-        pipeline.preparar_call(db, c)
-        assert c.status == "erro" and "download" in c.erro
+        c = db.get(Call, cid)
+        assert c.status == "pendente_avaliacao" and c.erro is None, "a falha é do áudio, não da ligação"
+        assert c.audio_status == "falhou" and "manutenção" in c.audio_erro and c.audio_baixando_ate is None
 
 
 def test_audio_local_vai_direto_para_a_fila_de_avaliacao(tmp_path):
-    audio = tmp_path / "l.mp3"
-    audio.write_bytes(b"\x00" * 64)
+    arq = tmp_path / "2025-07-01_100000_nr1_id940201_11999990000_ANA.mp3"
+    arq.write_bytes(b"\x00" * 64)
     with SessionLocal() as db:
-        c = Call(id_ligacao=940201, origem="local", status="pendente", caminho_audio=str(audio))
-        db.add(c)
+        c, acao = local_ingestor.vincular_ou_criar(db, arq.name, local_ingestor.parse_filename(arq.name), "local",
+                                                   str(arq))
         db.commit()
-        pipeline.preparar_call(db, c)
-        assert c.status == "pendente_avaliacao"
+        assert acao == "nova" and c.status == "pendente_avaliacao" and c.audio_status == "disponivel"
 
 
 def test_baixar_de_novo_nao_desfaz_a_avaliacao(client, monkeypatch, tmp_path):
@@ -206,20 +214,21 @@ def test_duracao_do_audio_vem_do_mutagen(tmp_path):
     assert pipeline.duracao_audio(str(tmp_path / "nao_existe.mp3")) is None
 
 
-def test_baixar_gravacoes_pendentes(client, monkeypatch):
+def test_tentar_de_novo_as_falhas_das_ultimas_24h(client, monkeypatch):
+    from datetime import timedelta
+
     from app import worker
-    from app.database import SessionLocal
-    from app.models import Call
+    from app.models import agora
 
     fila = []
-    monkeypatch.setattr(worker, "enqueue", lambda cid, force=False: fila.append(cid) or True)
-    with SessionLocal() as db:
-        p = Call(id_ligacao=990001, status="pendente")
-        e = Call(id_ligacao=990002, status="erro")
-        ok = Call(id_ligacao=990003, status="avaliada")
-        db.add_all([p, e, ok])
-        db.commit()
-        ids = {p.id, e.id}
-        ok_id = ok.id
+    monkeypatch.setattr(worker, "enqueue", lambda cid, force=False, **kw: fila.append((cid, kw["motivo"])) or True)
+    argus = dict(origem="argus", id_campanha=7, caminho_audio=None)
+    recente = _call(id_ligacao=990001, audio_status="falhou", audio_erro="timeout", audio_erro_em=agora(), **argus)
+    antiga = _call(id_ligacao=990002, audio_status="falhou", audio_erro="timeout",
+                   audio_erro_em=agora() - timedelta(hours=30), **argus)
+    nunca = _call(id_ligacao=990003, audio_status="nao_baixado", **argus)
+    inexistente = _call(id_ligacao=990004, audio_status="indisponivel", audio_erro_em=agora(), **argus)
     r = client.post("/api/v1/sync/process").json()
-    assert ids <= set(fila) and ok_id not in fila and r["enfileiradas"] == len(fila)
+    ids = {cid for cid, _ in fila}
+    assert recente in ids and not ids & {antiga, nunca, inexistente}, "não baixa nada que não tenha falhado agora"
+    assert r["enfileiradas"] == len(fila) and all(m == "tentar_de_novo" for _, m in fila)

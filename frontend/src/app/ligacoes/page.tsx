@@ -31,13 +31,23 @@ function Ligacoes() {
   const zip = useMutation({
     mutationFn: () => {
       toast(`Montando o .zip com ${fmtInt(data?.total ?? 0)} ligações…`, { id: "zip", duration: 60_000 });
-      return baixarGravacoesZip(f);
+      return baixarGravacoesZip(f, (j) => {
+        const txt =
+          j.status === "baixando"
+            ? `Buscando gravações no Argus: ${fmtInt(j.baixadas)} de ${fmtInt(j.a_baixar)}…`
+            : j.status === "compactando"
+              ? "Compactando o .zip…"
+              : j.status === "na_fila"
+                ? "Aguardando outro .zip terminar…"
+                : null;
+        if (txt) toast(txt, { id: "zip", duration: 60_000 });
+      });
     },
     onSuccess: (r) =>
       toast.success(`${fmtInt(r.incluidas)} gravações no .zip`, {
         id: "zip",
         duration: 8000,
-        description: r.semAudio ? `${fmtInt(r.semAudio)} ligações sem gravação no servidor (listadas em lista_gravacoes.csv)` : undefined,
+        description: r.semAudio ? `${fmtInt(r.semAudio)} ligações sem gravação (motivo na planilha lista_gravacoes.xlsx do .zip)` : undefined,
       }),
     onError: (e) => toast.error((e as Error).message, { id: "zip", duration: 10_000 }),
   });
