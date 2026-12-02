@@ -46,6 +46,7 @@ import {
   type Marca,
   type MarcaItem,
   type ScriptItem,
+  type ScriptSecao,
   type TipoMarca,
 } from "@/lib/api";
 import {
@@ -132,12 +133,25 @@ export function AvaliacaoView({
       [],
     [script],
   );
+  // objeções (seção "se_ocorrer"): recolhidas até a monitora ligar "A objeção ocorreu?"
+  const [ocorreu, setOcorreu] = useState<Record<number, boolean>>(() =>
+    Object.fromEntries(
+      (inicial.script?.secoes ?? [])
+        .filter((s) => s.aplicabilidade === "se_ocorrer")
+        .map((s) => [
+          s.id,
+          s.itens.some((i) => inicial.itens.some((m) => m.item_id === i.id && m.estado)),
+        ]),
+    ),
+  );
   const aplicaveis = useMemo(
     () =>
-      todosItens.filter((i) =>
-        secaoAplica(i.secao.aplicabilidade, campos.desfecho),
+      todosItens.filter(
+        (i) =>
+          secaoAplica(i.secao.aplicabilidade, campos.desfecho) &&
+          (i.secao.aplicabilidade !== "se_ocorrer" || ocorreu[i.secao.id]),
       ),
-    [todosItens, campos.desfecho],
+    [todosItens, campos.desfecho, ocorreu],
   );
   const [sel, setSel] = useState<number | null>(
     () => todosItens[0]?.id ?? null,
@@ -237,6 +251,24 @@ export function AvaliacaoView({
       },
     }));
     mudou();
+  };
+  /** Liga/desliga "A objeção ocorreu?". Desligar limpa as marcações e comentários dos itens do bloco. */
+  const alternarObjecao = (secao: ScriptSecao, ligou: boolean) => {
+    if (leitura) return;
+    setOcorreu((o) => ({ ...o, [secao.id]: ligou }));
+    if (!ligou) {
+      const ids = new Set(secao.itens.map((i) => i.id));
+      setItens((p) =>
+        Object.fromEntries(
+          Object.entries(p).map(([k, m]) => [k, ids.has(m.item_id) ? { item_id: m.item_id, estado: null, comentario: null } : m]),
+        ),
+      );
+      setMarcas((ms) => ms.filter((m) => m.item_id == null || !ids.has(m.item_id)));
+      if (sel != null && ids.has(sel)) setSel(null);
+      mudou();
+    } else {
+      setSel(secao.itens[0]?.id ?? null);
+    }
   };
   const comentar = (id: number, comentario: string) => {
     setItens((p) => ({
@@ -777,6 +809,8 @@ export function AvaliacaoView({
 
           {script.secoes.map((s) => {
             const aplica = secaoAplica(s.aplicabilidade, campos.desfecho);
+            const objecao = s.aplicabilidade === "se_ocorrer";
+            const aberta = aplica && (!objecao || !!ocorreu[s.id]);
             return (
               <section
                 key={s.id}
@@ -784,15 +818,28 @@ export function AvaliacaoView({
               >
                 <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                   <h3 className="text-sm font-semibold">{s.titulo}</h3>
-                  {s.aplicabilidade !== "sempre" && (
-                    <Pill tone={aplica ? "brand" : "neutral"}>
-                      {aplica
-                        ? s.aplicabilidade_label
-                        : `${s.aplicabilidade_label}: fora deste desfecho`}
-                    </Pill>
+                  {objecao && aplica ? (
+                    <label className="flex items-center gap-2 text-xs text-ink-2">
+                      <input
+                        type="checkbox"
+                        disabled={leitura}
+                        checked={!!ocorreu[s.id]}
+                        onChange={(e) => alternarObjecao(s, e.target.checked)}
+                        className="accent-brand"
+                      />
+                      A objeção ocorreu?
+                    </label>
+                  ) : (
+                    s.aplicabilidade !== "sempre" && (
+                      <Pill tone={aplica ? "brand" : "neutral"}>
+                        {aplica
+                          ? s.aplicabilidade_label
+                          : `${s.aplicabilidade_label}: fora deste desfecho`}
+                      </Pill>
+                    )
                   )}
                 </header>
-                {aplica ? (
+                {aberta ? (
                   <ol className="divide-y divide-line">
                     {s.itens.map((it) => (
                       <ItemLinha
@@ -811,6 +858,10 @@ export function AvaliacaoView({
                       />
                     ))}
                   </ol>
+                ) : aplica ? (
+                  <p className="px-4 py-3 text-xs text-ink-muted">
+                    Recolhida: não entra na nota se a objeção não ocorreu.
+                  </p>
                 ) : (
                   <p className="px-4 py-3 text-xs text-ink-muted">
                     {campos.desfecho

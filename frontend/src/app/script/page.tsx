@@ -9,7 +9,7 @@ import { Button, Card, Empty, Pill, Skeleton } from "@/components/ui/primitives"
 import { api, type Aplicabilidade, type ScriptIn, type ScriptModelo, type ScriptVersao } from "@/lib/api";
 import { cn, fmtDateTime } from "@/lib/utils";
 
-const APL: Record<Aplicabilidade, string> = { sempre: "Sempre", venda: "Só se houve venda", recusa: "Só se houve recusa" };
+const APL: Record<Aplicabilidade, string> = { sempre: "Sempre", venda: "Só se houve venda", recusa: "Só se houve recusa", se_ocorrer: "Só se a objeção ocorreu" };
 const STATUS: Record<string, { label: string; tone: "good" | "brand" | "neutral" }> = {
   ativa: { label: "em uso", tone: "good" },
   rascunho: { label: "rascunho", tone: "brand" },

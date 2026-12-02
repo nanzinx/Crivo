@@ -147,7 +147,23 @@ def _003_script_modelos(eng: Engine) -> None:
     log.info("migração scripts por modelo: %d versões associadas ao modelo padrão", n or 0)
 
 
-MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana), ("003_script_modelos", _003_script_modelos)]
+def _004_script_ura(eng: Engine) -> None:
+    """Cria o modelo "Script de Vendas URA" (chave `ura`) com a versão 1 publicada e sem regras.
+
+    O admin vincula campanhas/grupos em Configuração › Scripts por campanha. Roda uma vez só: se o modelo for
+    apagado depois, não é recriado.
+    """
+    from .services import script
+
+    with Session(bind=eng, autoflush=False, expire_on_commit=False) as db:
+        script.garantir_padrao(db)  # a URA não pode vir antes do padrão (o seed do padrão olha as versões dele)
+        criou = script.criar_ura(db) is not None
+        db.commit()
+    log.info("migração script URA: %s", "modelo criado" if criou else "modelo já existia")
+
+
+MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana), ("003_script_modelos", _003_script_modelos),
+             ("004_script_ura", _004_script_ura)]
 
 
 def migrar_dados(eng: Engine | None = None) -> list[str]:

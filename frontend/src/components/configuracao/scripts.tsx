@@ -125,6 +125,9 @@ function RegrasModelo({ m, opcoes }: { m: ScriptModelo; opcoes?: FilterOptions }
           ) : (
             <p className="text-sm text-ink-muted">{m.padrao ? "Sem regras: usado quando nenhuma outra regra se aplica." : "Nenhuma regra: este script ainda não é usado."}</p>
           )}
+          {m.chave === "ura" && !lista.length && (
+            <p className="rounded-lg border border-brand/30 bg-brand/5 px-3 py-2 text-xs text-ink-2">Sugestão: vincule as campanhas/grupos da URA</p>
+          )}
           <form
             className="flex flex-wrap items-center gap-2"
             onSubmit={(e) => {

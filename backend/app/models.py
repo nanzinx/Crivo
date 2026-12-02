@@ -185,7 +185,8 @@ class ScriptVersao(Base):
 
 
 class ScriptSecao(Base):
-    """Bloco do script. aplicabilidade: sempre | venda (só se houve venda) | recusa (só se houve recusa)."""
+    """Bloco do script. aplicabilidade: sempre | venda (só se houve venda) | recusa (só se houve recusa) | se_ocorrer
+    (objeção: item sem marcação = não ocorreu, fora da nota)."""
 
     __tablename__ = "script_secoes"
 
