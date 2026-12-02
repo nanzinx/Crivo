@@ -420,15 +420,21 @@ class ResultadoIn(BaseModel):
     subcategoria: str | None = None
     pediu_nao_ligar: bool = False
     nao_avaliavel: bool = False
-    motivo: str | None = None  # obrigatório quando não avaliável
+    motivo: str | None = None  # sempre obrigatório (registro rápido)
 
     @model_validator(mode="after")
     def _validar(self):
+        if not (self.motivo or "").strip():
+            raise ValueError("Informe o motivo do registro rápido." if not self.nao_avaliavel
+                             else "Informe por que a ligação não pode ser avaliada.")
         if self.nao_avaliavel:
-            if not (self.motivo or "").strip():
-                raise ValueError("Informe por que a ligação não pode ser avaliada.")
-        elif not self.categoria or not valid(self.categoria, self.subcategoria):
+            return self
+        if not self.categoria or not valid(self.categoria, self.subcategoria):
             raise ValueError("Categoria/subcategoria fora da taxonomia.")
+        if self.categoria not in avaliacoes.CATEGORIAS_SEM_CONVERSA:
+            raise ValueError("Ligação com conversa: faça a avaliação completa pelo script.")
+        if self.pediu_nao_ligar:
+            raise ValueError("Pedido de não ligar só existe em ligação com conversa: avalie pelo script.")
         return self
 
 
@@ -445,8 +451,13 @@ def registrar_resultado(call_id: int, r: ResultadoIn, request: Request, db: Sess
     u = getattr(request.state, "usuario", None)
     if a and a.status == "rascunho" and avaliacoes.trava_ativa(a) and not avaliacoes.e_minha(a, u):
         raise HTTPException(409, f"{a.trava_nome or 'Outra monitora'} está avaliando esta ligação agora.")
-    avaliacoes.registrar_resultado(db, c, r.categoria, r.subcategoria, r.pediu_nao_ligar, r.nao_avaliavel, r.motivo,
-                                   usuario=getattr(request.state, "usuario", None))
+    try:
+        avaliacoes.registrar_resultado(db, c, r.categoria, r.subcategoria, r.pediu_nao_ligar, r.nao_avaliavel, r.motivo,
+                                       usuario=getattr(request.state, "usuario", None), rapido=True)
+    except avaliacoes.Conflito as e:
+        raise HTTPException(409, str(e))
+    except avaliacoes.Invalida as e:
+        raise HTTPException(422, str(e))
     db.commit()
     return _detalhe(db, c)
 

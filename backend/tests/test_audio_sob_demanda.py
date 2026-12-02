@@ -166,7 +166,7 @@ def test_sem_gravacao_404(client, argus):
     d = client.get(f"/api/v1/calls/{cid}/audio/estado", params={"preparar": "true"}).json()
     assert d["estado"] == "indisponivel" and d["tem_gravacao"] is False and not d["pode_tentar_de_novo"]
     assert "não tem gravação" in d["mensagem"] and argus.chamadas == []
-    assert client.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "SEM_INTERESSE"}).status_code == 409
+    assert client.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "LIGACAO_MUDA", "motivo": "sem fala do cliente"}).status_code == 409
 
 
 def test_acervo_local_toca_sem_argus(client, argus, tmp_path):

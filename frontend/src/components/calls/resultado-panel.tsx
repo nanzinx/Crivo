@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "framer-motion";
 import { AlertOctagon, ArrowRight, Ban, ClipboardCheck, Pencil, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -9,7 +8,10 @@ import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
 import { Button, CategoryBadge, NaoLigarPill, Pill } from "@/components/ui/primitives";
 import { api, type Call, type ResultadoIn } from "@/lib/api";
-import { CATEGORIAS, catColor, catLabel, cn, fmtDateTime } from "@/lib/utils";
+import { catColor, catLabel, cn, fmtDateTime } from "@/lib/utils";
+
+/** O registro rápido só vale para ligação sem conversa; com conversa, a avaliação é pelo script. */
+const SEM_CONVERSA = ["LIGACAO_MUDA", "CAIXA_POSTAL"];
 
 /**
  * Resultado da ligação, registrado pela monitoria de qualidade depois de ouvir a gravação.
@@ -22,11 +24,13 @@ export function ResultadoPanel({ c }: { c: Call }) {
   const { data: tax } = useQuery({ queryKey: ["taxonomy"], queryFn: api.taxonomy, staleTime: Infinity });
   const finalizada = c.status === "avaliada" || c.status === "nao_avaliavel";
   const [editando, setEditando] = useState(false);
-  const [cat, setCat] = useState(c.categoria ?? "");
+  const sugerida = c.analise_audio?.sugestao?.categoria ?? null;
+  const [cat, setCat] = useState(
+    (c.categoria && SEM_CONVERSA.includes(c.categoria) ? c.categoria : null) ?? (sugerida && SEM_CONVERSA.includes(sugerida) ? sugerida : ""),
+  );
   const [sub, setSub] = useState(c.subcategoria ?? "");
-  const [naoLigar, setNaoLigar] = useState(Boolean(c.pediu_nao_ligar));
   const [naoAvaliavel, setNaoAvaliavel] = useState(c.status === "nao_avaliavel");
-  const [motivo, setMotivo] = useState(c.avaliacao?.nao_avaliavel_motivo ?? "");
+  const [motivo, setMotivo] = useState(c.avaliacao?.nao_avaliavel_motivo ?? c.avaliacao?.observacao ?? "");
 
   const salvar = useMutation({
     mutationFn: (r: ResultadoIn) => api.registrarResultado(c.id, r),
@@ -79,7 +83,7 @@ export function ResultadoPanel({ c }: { c: Call }) {
             </p>
           )}
         </div>
-        {podeAvaliar && (
+        {podeAvaliar && !c.avaliacao?.script_versao_id && (
           <Button size="sm" variant="ghost" onClick={() => setEditando(true)} title="Corrigir o resultado">
             <Pencil className="h-3.5 w-3.5" /> Corrigir
           </Button>
@@ -88,7 +92,7 @@ export function ResultadoPanel({ c }: { c: Call }) {
     );
   }
 
-  const podeSalvar = naoAvaliavel ? motivo.trim().length > 0 : Boolean(cat);
+  const podeSalvar = motivo.trim().length > 0 && (naoAvaliavel || Boolean(cat));
   return (
     <section className="space-y-3 rounded-2xl border border-line p-3">
       {!editando && (
@@ -105,7 +109,7 @@ export function ResultadoPanel({ c }: { c: Call }) {
       )}
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-          <ClipboardCheck className="h-4 w-4 text-ink-muted" /> {editando ? "Corrigir o resultado" : "Ou só o resultado (registro rápido)"}
+          <ClipboardCheck className="h-4 w-4 text-ink-muted" /> {editando ? "Corrigir o registro rápido" : "Ligação sem conversa? Registro rápido"}
         </h3>
         <button
           type="button"
@@ -120,62 +124,66 @@ export function ResultadoPanel({ c }: { c: Call }) {
         </button>
       </div>
 
-      <AnimatePresence initial={false} mode="wait">
-        {naoAvaliavel ? (
-          <motion.div key="na" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <textarea
-              value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
-              placeholder="Por quê? (áudio cortado, sem som, gravação de outra ligação...)"
-              rows={2}
-              aria-label="Motivo de não ser avaliável"
-              className="w-full resize-none rounded-xl border border-line bg-surface p-2 text-sm outline-none focus:border-brand"
-            />
-          </motion.div>
-        ) : (
-          <motion.div key="res" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-3">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Categoria">
-              {CATEGORIAS.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={cat === k}
-                  onClick={() => {
-                    setCat(k);
-                    setSub("");
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition",
-                    cat === k ? "border-ink/40 bg-surface font-medium text-ink shadow-sm" : "border-line text-ink-muted hover:text-ink",
-                  )}
-                >
-                  <span className="h-2 w-2 rounded-full" style={{ background: catColor(k) }} />
-                  {catLabel(k)}
-                </button>
-              ))}
-            </div>
-            {subs.length > 0 && (
-              <select
-                value={sub}
-                onChange={(e) => setSub(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand"
-                aria-label="Subcategoria"
+      <p className="text-[11px] text-ink-muted">
+        Só para ligação sem conversa (muda, caixa postal) ou que não dá para avaliar. Teve conversa? Avalie pelo script.
+      </p>
+      {!naoAvaliavel && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Resultado">
+            {SEM_CONVERSA.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={cat === k}
+                onClick={() => {
+                  setCat(k);
+                  setSub("");
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition",
+                  cat === k ? "border-ink/40 bg-surface font-medium text-ink shadow-sm" : "border-line text-ink-muted hover:text-ink",
+                )}
               >
-                <option value="">Subcategoria (opcional)</option>
-                {subs.map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            )}
-            <label className="flex items-center gap-2 text-xs text-ink-2">
-              <input type="checkbox" checked={naoLigar} onChange={(e) => setNaoLigar(e.target.checked)} className="accent-brand" />
-              Quem atendeu pediu para não ligar mais
-            </label>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                <span className="h-2 w-2 rounded-full" style={{ background: catColor(k) }} />
+                {catLabel(k)}
+                {sugerida === k && <span className="text-[10px] text-brand-ink">· sugerido pelo áudio</span>}
+              </button>
+            ))}
+          </div>
+          {subs.length > 0 && (
+            <select
+              value={sub}
+              onChange={(e) => setSub(e.target.value)}
+              className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand"
+              aria-label="Subcategoria"
+            >
+              <option value="">Subcategoria (opcional)</option>
+              {subs.map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <textarea
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+          placeholder={naoAvaliavel ? "Por quê? (áudio cortado, sem som, gravação de outra ligação...)" : "Motivo (obrigatório): o que você ouviu?"}
+          rows={2}
+          aria-label="Motivo"
+          className="w-full resize-none rounded-xl border border-line bg-surface p-2 text-sm outline-none focus:border-brand"
+        />
+        <div className="flex flex-wrap gap-1">
+          {(naoAvaliavel ? ["Áudio cortado", "Sem som", "Gravação de outra ligação"] : ["Ninguém falou", "Bip de caixa postal", "Só o operador falou"]).map((m) => (
+            <button key={m} type="button" onClick={() => setMotivo(m)} className="rounded-md bg-raised px-2 py-0.5 text-[11px] text-ink-2 hover:text-ink">
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="flex justify-end gap-2">
         {editando && (
@@ -192,7 +200,7 @@ export function ResultadoPanel({ c }: { c: Call }) {
             salvar.mutate(
               naoAvaliavel
                 ? { nao_avaliavel: true, motivo: motivo.trim() }
-                : { categoria: cat, subcategoria: sub || null, pediu_nao_ligar: naoLigar },
+                : { categoria: cat, subcategoria: sub || null, motivo: motivo.trim() },
             )
           }
         >

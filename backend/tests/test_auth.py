@@ -106,7 +106,7 @@ def test_quem_registra_o_resultado_da_ligacao(com_login, papel, esperado):
         c = Call(status="pendente_avaliacao", caminho_audio="/tmp/x.mp3", data_ligacao=datetime(2025, 9, 1, 9))
         db.add(c)
         db.commit()
-    r = com_login.post(f"/api/v1/calls/{c.id}/resultado", json={"categoria": "SEM_INTERESSE"})
+    r = com_login.post(f"/api/v1/calls/{c.id}/resultado", json={"categoria": "LIGACAO_MUDA", "motivo": "sem fala do cliente"})
     assert r.status_code == esperado, r.text
     if esperado == 200:
         assert r.json()["avaliado_por"] == f"Pessoa {papel.title()}", "vale o nome da sessão"

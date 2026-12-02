@@ -33,13 +33,24 @@ ORIGENS = ("tela", "importada", "migrada")
 def registrar_resultado(db: Session, call: Call, categoria: str | None, subcategoria: str | None = None,
                         pediu_nao_ligar: bool = False, nao_avaliavel: bool = False, motivo: str | None = None,
                         usuario: Usuario | None = None, monitora_nome: str | None = None,
-                        origem: str = "tela") -> Avaliacao:
-    """Registro rápido: cria (ou atualiza) a avaliação finalizada só com o resultado da ligação.
+                        origem: str = "tela", rapido: bool = False) -> Avaliacao:
+    """Registro do resultado da ligação sem passar pelo script.
 
+    `rapido` (a tela): só vale para ligação SEM conversa (muda, caixa postal) ou não avaliável, e sempre com motivo;
+    ligação com conversa exige a avaliação completa pelo script. Importações (`rapido=False`) não têm essa regra.
     Recalcula a divergência com a tabulação do operador e a regra "É o cliente".
     """
     t = agora()
     a = db.get(Avaliacao, call.avaliacao_id) if call.avaliacao_id else None
+    if rapido:
+        if not (motivo or "").strip():
+            raise Invalida("Informe o motivo do registro rápido.")
+        if not nao_avaliavel and categoria not in CATEGORIAS_SEM_CONVERSA:
+            raise Invalida("Ligação com conversa: faça a avaliação completa pelo script.")
+        if pediu_nao_ligar and not nao_avaliavel:
+            raise Invalida("Pedido de não ligar só existe em ligação com conversa: avalie pelo script.")
+        if a is not None and a.status == "finalizada" and a.script_versao_id:
+            raise Conflito("Esta ligação já foi avaliada pelo script. Reabra a avaliação para mudar o resultado.")
     if a is None:
         a = Avaliacao(call_id=call.id, iniciada_em=t)
         db.add(a)
@@ -52,7 +63,14 @@ def registrar_resultado(db: Session, call: Call, categoria: str | None, subcateg
     a.nao_avaliavel_motivo = ((motivo or "").strip()[:1000] or None) if nao_avaliavel else None
     a.finalizada_em = a.atualizado_em = t
     a.trava_usuario_id = a.trava_nome = a.trava_ate = None
+    if rapido:
+        a.desfecho = "sem_conversa"
+        if not nao_avaliavel:
+            a.observacao = (motivo or "").strip()[:1000]
     db.flush()
+    if rapido:
+        _evento(db, a, usuario, "registro_rapido", {"motivo": (motivo or "").strip()[:200], "categoria": categoria,
+                                                     "nao_avaliavel": bool(nao_avaliavel)})
     _aplicar_na_ligacao(db, call, a)
     return a
 
@@ -88,6 +106,9 @@ DESFECHOS = {"venda": "Houve venda", "recusa": "Houve recusa", "outro": "Convers
              "sem_conversa": "Sem conversa (muda, caixa postal, não é o cliente...)"}
 ESTADOS = ("acertou", "errou", "divergencia", "nao_se_aplica")
 TIPOS_MARCA = ("acertou", "errou", "divergencia", "nota")
+
+
+CATEGORIAS_SEM_CONVERSA = {"LIGACAO_MUDA", "CAIXA_POSTAL"}  # o registro rápido só vale para estas
 
 
 class Conflito(Exception):
@@ -347,6 +368,8 @@ def reabrir(db: Session, a: Avaliacao, usuario: Usuario | None, motivo: str) -> 
     a.status, a.finalizada_em = "rascunho", None
     a.trava_usuario_id = a.trava_nome = a.trava_ate = None
     if a.script_versao_id is None:  # registro rápido reaberto: agora dá para avaliar o script
+        if a.desfecho == "sem_conversa":  # o "sem conversa" vinha do atalho; a monitora decide de novo
+            a.desfecho = None
         if v := script.ativo(db, script.resolver_modelo(db, db.get(Call, a.call_id)).id):
             a.script_versao_id = v.id
     _evento(db, a, usuario, "reaberta", {"motivo": motivo.strip()[:1000], "antes": antes})
