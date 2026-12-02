@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Copy,
   Ear,
+  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -26,11 +27,14 @@ import { Button, CategoryBadge, GravidadePill, NaoLigarPill, Pill, Skeleton } fr
 import { api, type Call } from "@/lib/api";
 import { DESLIG_AUSENTE_DICA, DESLIG_LABEL, STATUS_LABEL, catLabel, cn, fmtDateTime, fmtDur, fmtPhone } from "@/lib/utils";
 import { useAuth } from "@/components/auth-context";
+import { useAudio } from "@/lib/use-audio";
 
 export function PlayButton({ call, queue, size = "md" }: { call: Call; queue?: Call[]; size?: "sm" | "md" }) {
   const p = usePlayer();
   const isCur = p.current?.id === call.id;
   const isPlaying = isCur && p.playing;
+  const buscando = isCur && p.carga === "buscando";
+  const noServidor = call.audio_estado === "disponivel";
   return (
     <button
       disabled={!call.tem_audio}
@@ -39,14 +43,14 @@ export function PlayButton({ call, queue, size = "md" }: { call: Call; queue?: C
         p.play(call, queue);
       }}
       aria-label={isPlaying ? "Pausar gravação" : "Ouvir gravação"}
-      title={call.tem_audio ? "Ouvir gravação" : "Sem áudio"}
+      title={!call.tem_audio ? "Sem gravação" : buscando ? "Buscando a gravação no Argus…" : noServidor || !call.audio_estado ? "Ouvir gravação" : "Ouvir gravação (busca no Argus)"}
       className={cn(
         "relative grid shrink-0 place-items-center rounded-full border transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-30",
         size === "sm" ? "h-8 w-8" : "h-9 w-9",
         isCur ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink hover:border-ink/30",
       )}
     >
-      {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
+      {buscando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
       {isPlaying && <span className="absolute inset-0 animate-pulse-ring rounded-full border-2 border-brand" />}
     </button>
   );
@@ -97,8 +101,9 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
   const baixar = useMutation({
     mutationFn: () => api.baixarAudioDeNovo(id),
     onSuccess: (r) => {
-      toast.success(r.enfileirada ? "Gravação na fila para baixar de novo" : "A gravação já está na fila");
-      setTimeout(() => qc.invalidateQueries({ queryKey: ["call", id] }), 2500);
+      toast.success(r.enfileirada ? "Buscando a gravação de novo no Argus" : "A gravação já está sendo buscada");
+      void qc.invalidateQueries({ queryKey: ["audio", id] });
+      void qc.invalidateQueries({ queryKey: ["call", id] });
     },
     onError: (e) => toast.error(`Falha ao pedir o download: ${(e as Error).message}`),
   });
@@ -151,6 +156,7 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
           </div>
         ) : (
           <>
+            <GravacaoLinha id={id} />
             {/* Contraste: o que o operador tabulou × o que a monitora avaliou */}
             <section className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
               <div className="rounded-2xl border border-line p-3">
@@ -311,5 +317,36 @@ function Detail({ id, onClose, queue }: { id: number; onClose: () => void; queue
         )}
       </footer>
     </>
+  );
+}
+
+/** Onde está a gravação: no servidor (até quando), no Argus (busca ao ouvir), apagada ou com erro. Só consulta, não baixa. */
+function GravacaoLinha({ id }: { id: number }) {
+  const a = useAudio(id, { preparar: false });
+  const i = a.info;
+  if (!i || !i.tem_gravacao) return null;
+  const texto =
+    i.estado === "disponivel"
+      ? `Gravação no servidor${i.expira_em ? ` até ${fmtDateTime(i.expira_em)}` : ""}. Cada vez que alguém ouve, o prazo renova.`
+      : i.estado === "baixando"
+        ? `Buscando a gravação no Argus… ${a.segundos}s`
+        : i.estado === "expirado"
+          ? `Gravação apagada do servidor${i.expirado_em ? ` em ${fmtDateTime(i.expirado_em)}` : ""} após ${i.retencao_horas} h sem uso. Ao ouvir, é buscada de novo no Argus.`
+          : i.estado === "falhou" || i.estado === "indisponivel"
+            ? i.erro || i.mensagem
+            : "A gravação fica no Argus e é buscada quando alguém ouvir.";
+  const ruim = i.estado === "falhou" || i.estado === "indisponivel";
+  return (
+    <div className={cn("flex items-center gap-2 rounded-xl px-3 py-2 text-xs", ruim ? "bg-critical/[.06] text-critical" : "bg-raised text-ink-muted")}>
+      {i.estado === "baixando" ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Play className="h-3.5 w-3.5 shrink-0" />}
+      <span className="min-w-0 flex-1">{texto}</span>
+      {ruim && i.pode_tentar_de_novo && (
+        <button
+          onClick={() => void api.audioEstado(id, { preparar: true, tentar_de_novo: true }).finally(() => void a.atualizar())}
+          className="shrink-0 font-medium underline underline-offset-2">
+          Tentar de novo
+        </button>
+      )}
+    </div>
   );
 }

@@ -110,7 +110,8 @@ def gerar(n: int, seed: int = 42) -> int:
                 st = "avaliada" if rng.random() < 0.96 else "nao_avaliavel"
             else:
                 r2 = rng.random()
-                st = "pendente_avaliacao" if r2 < 0.88 else ("pendente" if r2 < 0.95 else "erro")
+                st = "pendente_avaliacao"  # a gravação fica no Argus até alguém ouvir
+                falhou = r2 >= 0.95
             c = Call(
                 id_ligacao=base_id + i, nr_lead=rng.randint(100000, 999999), id_campanha=rng.choice([12, 15]),
                 telefone=f"119{rng.randint(10000000, 99999999)}", nome_esperado=nome, operador_nome=op,
@@ -124,8 +125,9 @@ def gerar(n: int, seed: int = 42) -> int:
             )
             c.desligamento_detalhe = {"CLIENTE": "Atendimento: BYE recebido.", "OPERADOR": "Atendimento: BYE enviado.",
                                       "OUTRO": "CANCEL / timeout"}[c.desligado_por]
-            if st == "erro":
-                c.erro = "download: gravação ainda não disponível (demonstração)"
+            c.audio_status = "nao_baixado"
+            if st == "pendente_avaliacao" and falhou:
+                c.audio_status, c.audio_erro = "falhou", "O Argus não respondeu (demonstração)"
             db.add(c)
             db.flush()
             pipeline.atualizar_divergencia(db, c)  # registra a tabulação no catálogo

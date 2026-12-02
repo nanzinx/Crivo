@@ -33,13 +33,34 @@ export const catColor = (c?: string | null) => (c && CAT_LABEL[c] ? `var(--cat-$
 export const catLabel = (c?: string | null) => (c ? CAT_LABEL[c] ?? c : "Pendente");
 
 export const STATUS_LABEL: Record<string, string> = {
-  pendente: "Baixando gravação",
+  pendente: "Sem gravação",
   pendente_avaliacao: "Aguardando avaliação",
   em_avaliacao: "Em avaliação",
   avaliada: "Avaliada",
   nao_avaliavel: "Não avaliável",
   erro: "Erro",
 };
+
+/** Estado da gravação (baixada do Argus sob demanda e apagada depois de 48 h sem uso). */
+export const AUDIO_LABEL: Record<string, string> = {
+  nao_baixado: "No Argus",
+  baixando: "Buscando no Argus",
+  disponivel: "No servidor",
+  falhou: "Falha no download",
+  indisponivel: "Sem gravação",
+  expirado: "Apagada do servidor",
+};
+
+export const fmtBytes = (n?: number | null) => {
+  if (n == null) return "–";
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+  return `${(n / 1024 ** 3).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} GB`;
+};
+
+/** Segundos curtos para tempos de download: 0,8 s · 12 s · 1min 05s */
+export const fmtSeg = (s?: number | null) =>
+  s == null ? "–" : s < 10 ? `${s.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s` : s < 60 ? `${Math.round(s)} s` : fmtDur(s);
 
 export const DESLIG_LABEL: Record<string, string> = { CLIENTE: "Cliente", OPERADOR: "Operador", OUTRO: "Outro" };
 

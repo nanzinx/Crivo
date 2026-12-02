@@ -23,6 +23,42 @@ export type Filters = {
 
 export type StatusLigacao = "pendente" | "pendente_avaliacao" | "em_avaliacao" | "avaliada" | "nao_avaliavel" | "erro";
 
+// ---------------------------------------------------------------- gravação sob demanda
+/** A gravação é baixada do Argus quando alguém ouve, avalia ou exporta, e apagada 48 h depois do último acesso. */
+export type AudioEstado = "nao_baixado" | "baixando" | "disponivel" | "falhou" | "indisponivel" | "expirado";
+export type MotivoAudio = "ouvir" | "avaliar" | "analisar" | "zip";
+export type AudioInfo = {
+  estado: AudioEstado;
+  pronto: boolean;
+  mensagem: string;
+  tem_gravacao: boolean;
+  baixavel: boolean;
+  erro: string | null;
+  erro_em: string | null;
+  pode_tentar_de_novo: boolean;
+  baixando_ha_s: number | null;
+  baixado_em: string | null;
+  ultimo_acesso_em: string | null;
+  expira_em: string | null;
+  expirado_em: string | null;
+  retencao_horas: number;
+};
+export type ZipJob = {
+  id: string;
+  status: "na_fila" | "baixando" | "compactando" | "pronto" | "erro";
+  pronto: boolean;
+  total: number;
+  a_baixar: number;
+  baixadas: number;
+  incluidas: number;
+  sem_audio: number;
+  erro: string | null;
+  nome: string;
+  dono: string | null;
+  criado_em: string;
+  concluido_em: string | null;
+};
+
 export type Avaliacao = {
   id: number;
   status: "rascunho" | "finalizada" | "nao_avaliavel";
@@ -121,6 +157,7 @@ export type FilaItem = {
   grupo: string | null;
   status: StatusLigacao;
   tem_audio: boolean;
+  audio_estado?: AudioEstado;
   rascunho: { monitora: string | null; trava: string | null; minha: boolean } | null;
 };
 export type Ciencia = { por: string; em: string; devolutiva: string | null };
@@ -265,9 +302,11 @@ export type Call = {
   avaliado_por?: string | null;
   avaliado_em?: string | null;
   ligacao_referencia_id?: number | null;
-  tem_audio?: boolean;
+  tem_audio?: boolean; // dá para ouvir: no servidor ou buscando no Argus
+  audio_estado?: AudioEstado;
   erro?: string | null;
   // só no detalhe
+  audio?: AudioInfo;
   avaliacao?: Avaliacao | null;
   nome_arquivo?: string | null;
   analise_audio?: AnaliseAudio | null;
@@ -350,9 +389,36 @@ export type Saude = {
   recebidas_24h: number;
   ultima_ligacao_em: string | null;
   eventos: Record<string, Evento>;
-  erros_recentes: { id: number; id_ligacao: number | null; data_ligacao: string | null; erro: string | null; operador_nome: string | null }[];
+  erros_recentes: { id: number; id_ligacao: number | null; data_ligacao: string | null; erro: string | null; erro_em?: string | null; operador_nome: string | null }[];
   aguardando_avaliacao: number;
   tabulacoes_pendentes: number;
+  audio?: {
+    retencao_horas: number;
+    por_estado: Record<AudioEstado, number>;
+    no_disco: { arquivos: number; bytes: number; pasta: string };
+    downloads: {
+      n_7d: number;
+      p50_s: number | null;
+      p95_s: number | null;
+      max_s: number | null;
+      n_24h: number;
+      p95_24h_s: number | null;
+      falhas_24h: number;
+      indisponiveis_24h: number;
+      ultimos: {
+        call_id: number;
+        id_ligacao: number | null;
+        em: string;
+        segundos: number | null;
+        bytes: number | null;
+        ok: boolean;
+        resultado: string | null;
+        motivo: string | null;
+        usuario: string | null;
+        erro: string | null;
+      }[];
+    };
+  };
   alertas: { nivel: "critico" | "atencao"; titulo: string; mensagem: string }[];
 };
 
@@ -605,11 +671,15 @@ export const api = {
   taxonomy: () => get<Taxonomy>("/api/v1/taxonomy"),
   options: () => get<FilterOptions>("/api/v1/analyst/filters-options"),
   saude: () => get<Saude>("/api/v1/saude"),
+  /** Tenta de novo baixar as gravações cujo download falhou nas últimas 24 h. */
   processarPendentes: () => post<{ enfileiradas: number }>("/api/v1/sync/process"),
+  /** Estado da gravação. `preparar` pede o download ao Argus (sem esperar); é GET: o perfil leitura também ouve. */
+  audioEstado: (id: number, p: { preparar?: boolean; tentar_de_novo?: boolean; motivo?: MotivoAudio } = {}) =>
+    get<AudioInfo>(`/api/v1/calls/${id}/audio/estado`, p),
   baixarAudioDeNovo: (id: number) => post<{ enfileirada: boolean }>(`/api/v1/sync/reprocess/${id}`),
   importarLocal: () => post<Record<string, unknown>>("/api/v1/sync/local"),
   sincronizarArgus: (p: { ultimos_minutos?: number; data_inicio?: string; data_fim?: string }) =>
-    post<{ ok: boolean; ligacoes: number; enfileiradas: number }>("/api/v1/sync/argus", p),
+    post<{ ok: boolean; ligacoes: number; sem_tabulacao?: number }>("/api/v1/sync/argus", p),
   cruzar: (arquivo?: File) => {
     const fd = new FormData();
     if (arquivo) fd.append("arquivo", arquivo);
@@ -627,19 +697,27 @@ export const exportTabulacoesUrl = "/api/v1/tabulacoes/exportar";
 export const exportSupervisaoUrl = (f: SupervisaoFiltros) => `/api/v1/supervisao/exportar${qs(f)}`;
 export const gravacoesZipUrl = (f: Filters) => `/api/v1/calls/gravacoes.zip${qs(f)}`;
 
-/** Baixa o .zip das gravações filtradas. Devolve quantas entraram e quantas ficaram sem áudio. */
-export async function baixarGravacoesZip(f: Filters) {
-  const r = await fetch(gravacoesZipUrl(f), { cache: "no-store" });
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Monta o .zip das gravações filtradas no servidor (baixa do Argus as que faltam) e baixa quando fica pronto.
+ *  `progresso` recebe o job a cada consulta. Devolve quantas entraram e quantas ficaram sem áudio. */
+export async function baixarGravacoesZip(f: Filters, progresso?: (j: ZipJob) => void) {
+  const r = await fetch(`/api/v1/calls/gravacoes-zip${qs(f)}`, { method: "POST" });
   await verificar(r);
-  const blob = await r.blob();
-  const nome = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "gravacoes.zip";
-  const url = URL.createObjectURL(blob);
-  const a = Object.assign(document.createElement("a"), { href: url, download: decodeURIComponent(nome) });
+  let j: ZipJob = await r.json();
+  progresso?.(j);
+  while (j.status !== "pronto") {
+    if (j.status === "erro") throw new Error(j.erro ?? "Falha ao montar o .zip.");
+    await esperar(1500);
+    j = await get<ZipJob>(`/api/v1/calls/gravacoes-zip/${j.id}`);
+    progresso?.(j);
+  }
+  // o próprio navegador baixa (o arquivo pode ser grande: não passa pela memória da página)
+  const a = Object.assign(document.createElement("a"), { href: `/api/v1/calls/gravacoes-zip/${j.id}/arquivo`, download: j.nome });
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return { incluidas: Number(r.headers.get("x-gravacoes-incluidas") ?? 0), semAudio: Number(r.headers.get("x-gravacoes-sem-audio") ?? 0) };
+  return { incluidas: j.incluidas, semAudio: j.sem_audio };
 }
 
 export const pontoExportUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar${qs(p)}`;
