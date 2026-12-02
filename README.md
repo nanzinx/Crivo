@@ -269,6 +269,8 @@ powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Demo
 ./scripts/dev.sh --demo --pm2
 ```
 
+**Atualizar e subir de novo (Windows):** dê dois cliques em `ATUALIZAR.bat`, na pasta do projeto. Ele baixa a versão nova do GitHub, compila o painel, reinicia pelo pm2 e abre o ngrok na porta certa (3000).
+
 `-Demo`/`--demo` cria 600 ligações fictícias para testar; sem ele, o banco começa vazio. Abra `http://localhost:3000`. No primeiro acesso, o BenCrivo pede para criar o administrador.
 
 O pm2 usa o arquivo `ecosystem.config.js` da raiz. No servidor, sem Docker:
