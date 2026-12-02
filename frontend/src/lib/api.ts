@@ -865,6 +865,31 @@ export async function baixarGravacoesZip(f: Filters, progresso?: (j: ZipJob) => 
 }
 
 export const pontoExportUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar${qs(p)}`;
+// ---------------------------------------------------------------- painel de desempenho
+export type StatusCelula = "ok" | "atencao" | "ruim" | "sem_dado" | null;
+export type ColunaDesempenho = {
+  chave: string;
+  rotulo: string;
+  unidade: string;
+  formato: "duracao" | "segundos" | "pct" | "decimal" | "inteiro";
+  meta: number | null;
+  sentido: "max" | "min" | null;
+  grupo_coluna: string;
+};
+export type CelulaDesempenho = { v: number | null; status: StatusCelula; meta: number | null };
+export type LinhaDesempenho = { chave: string; nome: string; equipe: string | null; grupo?: string | null; operadores?: number; celulas: Record<string, CelulaDesempenho> };
+export type Desempenho = {
+  periodo: { data_inicio: string; data_fim: string; dias: number };
+  agrupar: "operador" | "equipe";
+  escopo: { restrito: boolean; grupos: string[] | null };
+  colunas: ColunaDesempenho[];
+  linhas: LinhaDesempenho[];
+  totais: LinhaDesempenho;
+};
+export type DesempenhoFiltros = { data_inicio?: string; data_fim?: string; grupo?: string; agrupar?: "operador" | "equipe" };
+export const desempenho = (f: DesempenhoFiltros) => get<Desempenho>("/api/v1/desempenho", f);
+export const desempenhoXlsxUrl = (f: DesempenhoFiltros) => `/api/v1/desempenho/exportar.xlsx${qs({ ...f, agrupar: undefined })}`;
+
 export const operadorUrl = (nome: string) => `/operadores/${encodeURIComponent(nome)}`;
 export const exportXlsxUrl = (f: Filters) => `/api/v1/calls/export.xlsx${qs(f)}`;
 export const exportSupervisaoXlsxUrl = (f: SupervisaoFiltros) => `/api/v1/supervisao/exportar.xlsx${qs(f)}`;
