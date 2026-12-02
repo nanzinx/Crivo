@@ -22,12 +22,13 @@ async def _poll_argus():
     Sucesso e falha ficam registrados em /api/v1/saude.
     """
     intervalo = max(1, settings.argus_poll_minutos) * 60
+    await asyncio.sleep(5)  # a primeira já ao subir: traz o dia de hoje inteiro (o que entrou com o servidor parado)
     while True:
-        await asyncio.sleep(intervalo)
         try:
             await asyncio.to_thread(sincronizador.sincronizar_recentes, settings.argus_poll_minutos * 3)
         except Exception:  # pragma: no cover - sincronizar já registra a falha
             log.exception("polling Argus")
+        await asyncio.sleep(intervalo)
 
 
 async def _operacao_argus():

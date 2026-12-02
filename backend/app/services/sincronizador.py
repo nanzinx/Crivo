@@ -4,6 +4,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from ..database import SessionLocal
+from ..models import agora
 from . import argus_client, status
 
 log = logging.getLogger("sincronizador")
@@ -113,6 +114,27 @@ def completar_tabulacoes(db, camp: int, calls: list, janelas, ultimos_minutos: i
     return n
 
 
-def sincronizar_recentes(ultimos_minutos: int = 15) -> dict:
-    """Usado pelo polling automático."""
-    return sincronizar(ultimos_minutos=ultimos_minutos, chave=status.POLLING)
+_ultimo_ok: datetime | None = None  # última sincronização automática que deu certo (neste processo)
+
+
+def sincronizar_recentes(ultimos_minutos: int = 15, agora_: datetime | None = None) -> dict:
+    """Usado pelo polling automático. Nunca deixa buraco: busca desde a última sincronização que deu certo.
+
+    - primeira vez (servidor acabou de subir): o dia inteiro de hoje;
+    - depois: `ultimos_minutos` ou, se o servidor ficou parado / o Argus falhou, o tempo desde a última que deu certo
+      (acima de 1 dia, por datas, até 7 dias atrás).
+    """
+    global _ultimo_ok
+    agora_ = agora_ or agora()
+    if _ultimo_ok is None:
+        r = sincronizar(data_inicio=agora_.date(), data_fim=agora_.date(), chave=status.POLLING)
+    else:
+        lacuna = int((agora_ - _ultimo_ok).total_seconds() // 60) + 5
+        if lacuna <= 24 * 60:
+            r = sincronizar(ultimos_minutos=max(ultimos_minutos, lacuna), chave=status.POLLING)
+        else:
+            ini = max(_ultimo_ok.date(), agora_.date() - timedelta(days=6))
+            r = sincronizar(data_inicio=ini, data_fim=agora_.date(), chave=status.POLLING)
+    if r.get("ok"):
+        _ultimo_ok = agora_
+    return r

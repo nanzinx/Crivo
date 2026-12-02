@@ -188,3 +188,24 @@ def test_taxa_de_divergencia_do_operador_usa_so_ligacoes_avaliadas(client):
     s = client.get("/api/v1/analytics/summary", params={"operador": "OP RATIO"}).json()
     op = next(o for o in s["ranking_operadores"] if o["operador"] == "OP RATIO")
     assert op["qualificadas"] == 1 and op["taxa_divergencia"] == 100.0
+
+
+def test_polling_nao_deixa_buraco(monkeypatch):
+    """Ao subir, traz o dia inteiro; depois, desde a última que deu certo (servidor parado ou Argus fora)."""
+    from datetime import datetime, timedelta
+    chamadas = []
+    resposta = {"ok": True}
+    monkeypatch.setattr(sincronizador, "sincronizar", lambda **k: (chamadas.append(k), dict(resposta))[1])
+    monkeypatch.setattr(sincronizador, "_ultimo_ok", None)
+    t0 = datetime(2026, 12, 2, 11, 50)
+    sincronizador.sincronizar_recentes(15, t0)
+    assert chamadas[-1]["data_inicio"] == t0.date() == chamadas[-1]["data_fim"], "primeira: o dia de hoje inteiro"
+    sincronizador.sincronizar_recentes(15, t0 + timedelta(minutes=5))
+    assert chamadas[-1]["ultimos_minutos"] == 15, "em dia: só a janela normal"
+    resposta["ok"] = False  # o Argus caiu por 2 h: a lacuna não avança
+    sincronizador.sincronizar_recentes(15, t0 + timedelta(minutes=10))
+    resposta["ok"] = True
+    sincronizador.sincronizar_recentes(15, t0 + timedelta(hours=2, minutes=5))
+    assert chamadas[-1]["ultimos_minutos"] == 125, "busca desde a última que deu certo (+5 min de folga)"
+    sincronizador.sincronizar_recentes(15, t0 + timedelta(days=3))
+    assert chamadas[-1]["data_inicio"] == (t0 + timedelta(hours=2, minutes=5)).date(), "parado mais de 1 dia: por datas"
