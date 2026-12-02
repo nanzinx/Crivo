@@ -7,8 +7,10 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import Avaliacao, Call, Sessao, Usuario
+from app.models import Avaliacao, Call, Sessao, SupervisorGrupo, Usuario
 from app.services import auth
+from helpers import criar as _criar
+from helpers import login as _login
 
 
 @pytest.fixture
@@ -17,22 +19,12 @@ def com_login(monkeypatch):
     monkeypatch.setattr(settings, "auth_ativo", True)
     with SessionLocal() as db:
         db.query(Sessao).delete()
+        db.query(SupervisorGrupo).delete()  # equipes de supervisores criados por outros testes
         db.query(Avaliacao).update({Avaliacao.monitora_id: None})  # a avaliação guarda o nome; o vínculo pode sair
         db.query(Usuario).delete()
         db.commit()
     with TestClient(app) as c:
         yield c
-
-
-def _criar(email, papel, senha="senha-forte-1", nome=None):
-    with SessionLocal() as db:
-        u = auth.criar_usuario(db, email, nome or email.split("@")[0].title(), senha, papel)
-        db.commit()
-        return u.id
-
-
-def _login(c, email, senha="senha-forte-1"):
-    return c.post("/api/v1/auth/login", json={"email": email, "senha": senha})
 
 
 # --------------------------------------------------------------------------- senhas e sessões
@@ -114,7 +106,7 @@ def test_quem_registra_o_resultado_da_ligacao(com_login, papel, esperado):
         c = Call(status="pendente_avaliacao", caminho_audio="/tmp/x.mp3", data_ligacao=datetime(2025, 9, 1, 9))
         db.add(c)
         db.commit()
-    r = com_login.post(f"/api/v1/calls/{c.id}/resultado", json={"categoria": "SEM_INTERESSE"})
+    r = com_login.post(f"/api/v1/calls/{c.id}/resultado", json={"categoria": "LIGACAO_MUDA", "motivo": "sem fala do cliente"})
     assert r.status_code == esperado, r.text
     if esperado == 200:
         assert r.json()["avaliado_por"] == f"Pessoa {papel.title()}", "vale o nome da sessão"

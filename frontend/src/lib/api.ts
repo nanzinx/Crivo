@@ -23,6 +23,42 @@ export type Filters = {
 
 export type StatusLigacao = "pendente" | "pendente_avaliacao" | "em_avaliacao" | "avaliada" | "nao_avaliavel" | "erro";
 
+// ---------------------------------------------------------------- gravação sob demanda
+/** A gravação é baixada do Argus quando alguém ouve, avalia ou exporta, e apagada 48 h depois do último acesso. */
+export type AudioEstado = "nao_baixado" | "baixando" | "disponivel" | "falhou" | "indisponivel" | "expirado";
+export type MotivoAudio = "ouvir" | "avaliar" | "analisar" | "zip";
+export type AudioInfo = {
+  estado: AudioEstado;
+  pronto: boolean;
+  mensagem: string;
+  tem_gravacao: boolean;
+  baixavel: boolean;
+  erro: string | null;
+  erro_em: string | null;
+  pode_tentar_de_novo: boolean;
+  baixando_ha_s: number | null;
+  baixado_em: string | null;
+  ultimo_acesso_em: string | null;
+  expira_em: string | null;
+  expirado_em: string | null;
+  retencao_horas: number;
+};
+export type ZipJob = {
+  id: string;
+  status: "na_fila" | "baixando" | "compactando" | "pronto" | "erro";
+  pronto: boolean;
+  total: number;
+  a_baixar: number;
+  baixadas: number;
+  incluidas: number;
+  sem_audio: number;
+  erro: string | null;
+  nome: string;
+  dono: string | null;
+  criado_em: string;
+  concluido_em: string | null;
+};
+
 export type Avaliacao = {
   id: number;
   status: "rascunho" | "finalizada" | "nao_avaliavel";
@@ -45,7 +81,7 @@ export type Avaliacao = {
 };
 
 // ---------------------------------------------------------------- script e avaliação
-export type Aplicabilidade = "sempre" | "venda" | "recusa";
+export type Aplicabilidade = "sempre" | "venda" | "recusa" | "se_ocorrer";
 export type Desfecho = "venda" | "recusa" | "outro" | "sem_conversa";
 export type EstadoItem = "acertou" | "errou" | "divergencia" | "nao_se_aplica";
 export type TipoMarca = "acertou" | "errou" | "divergencia" | "nota";
@@ -70,9 +106,30 @@ export type ScriptVersao = {
   criado_por: string | null;
   publicada_em: string | null;
   avaliacoes: number;
+  modelo_id: number | null;
+  modelo: { id: number; chave: string; nome: string } | null;
   secoes: ScriptSecao[];
+  origem?: "manual" | "pdf";
+  arquivo_nome?: string | null;
+  // só no rascunho importado de PDF
+  texto_origem?: string | null;
+  avisos_importacao?: string[];
 };
-export type ScriptVersaoResumo = Omit<ScriptVersao, "secoes" | "valor_divergencia">;
+export type ScriptVersaoResumo = Omit<ScriptVersao, "secoes" | "valor_divergencia" | "modelo">;
+/** Script por campanha/grupo (ex.: vendas, URA): cada um com suas versões. */
+export type ScriptModelo = {
+  id: number;
+  chave: string;
+  nome: string;
+  descricao: string | null;
+  ativo: boolean;
+  padrao: boolean;
+  versao_ativa: { id: number; numero: number } | null;
+  rascunho_id: number | null;
+  regras: number;
+};
+export type CampoRegraScript = "campanha" | "grupo" | "tipo_discagem";
+export type ScriptRegra = { id?: number; modelo_id?: number; campo: CampoRegraScript; campo_label?: string; valor: string; prioridade?: number };
 export type ScriptIn = {
   nome: string;
   valor_divergencia: number;
@@ -96,6 +153,8 @@ export type AvaliacaoCompleta = Avaliacao & {
   marcas: Marca[];
   eventos: { em: string; usuario: string | null; acao: string; detalhe: Record<string, unknown> | null }[];
   calculo: Calculo | null;
+  /** rascunho sem itens marcados: dá para trocar o script */
+  pode_trocar_script?: boolean;
   ciencia?: Ciencia | null;
   trava: { nome: string | null; ate: string | null; ativa: boolean; minha: boolean };
   desfechos: Record<Desfecho, string>;
@@ -121,6 +180,7 @@ export type FilaItem = {
   grupo: string | null;
   status: StatusLigacao;
   tem_audio: boolean;
+  audio_estado?: AudioEstado;
   rascunho: { monitora: string | null; trava: string | null; minha: boolean } | null;
 };
 export type Ciencia = { por: string; em: string; devolutiva: string | null };
@@ -156,7 +216,20 @@ export type SupervisaoLinha = {
   feedback_melhorar: string | null;
   ciencia: Ciencia | null;
 };
-export type Equipes = { grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[]; supervisores: { id: number; nome: string; ativo: boolean; grupos: string[] }[] };
+export type EquipeAdmin = {
+  id: number;
+  nome: string;
+  descricao: string | null;
+  ativa: boolean;
+  grupos: string[];
+  supervisores: { id: number; nome: string }[];
+};
+export type Equipes = {
+  grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[];
+  supervisores: { id: number; nome: string; ativo: boolean; grupos: string[]; equipe_ids: number[] }[];
+  equipes: EquipeAdmin[];
+  grupos_sem_equipe: string[];
+};
 export type PontoLinha = {
   operador: string;
   grupo: string | null;
@@ -265,9 +338,11 @@ export type Call = {
   avaliado_por?: string | null;
   avaliado_em?: string | null;
   ligacao_referencia_id?: number | null;
-  tem_audio?: boolean;
+  tem_audio?: boolean; // dá para ouvir: no servidor ou buscando no Argus
+  audio_estado?: AudioEstado;
   erro?: string | null;
   // só no detalhe
+  audio?: AudioInfo;
   avaliacao?: Avaliacao | null;
   nome_arquivo?: string | null;
   analise_audio?: AnaliseAudio | null;
@@ -275,7 +350,7 @@ export type Call = {
   ligacao_referencia?: Call;
 };
 
-export type CallsPage = { total: number; page: number; page_size: number; items: Call[] };
+export type CallsPage = { total: number; page: number; page_size: number; paginas: number; items: Call[] };
 
 export type Dist = { tipo: string; total: number; pct: number };
 
@@ -350,9 +425,35 @@ export type Saude = {
   recebidas_24h: number;
   ultima_ligacao_em: string | null;
   eventos: Record<string, Evento>;
-  erros_recentes: { id: number; id_ligacao: number | null; data_ligacao: string | null; erro: string | null; operador_nome: string | null }[];
+  erros_recentes: { id: number; id_ligacao: number | null; data_ligacao: string | null; erro: string | null; erro_em?: string | null; operador_nome: string | null }[];
   aguardando_avaliacao: number;
-  tabulacoes_pendentes: number;
+  audio?: {
+    retencao_horas: number;
+    por_estado: Record<AudioEstado, number>;
+    no_disco: { arquivos: number; bytes: number; pasta: string };
+    downloads: {
+      n_7d: number;
+      p50_s: number | null;
+      p95_s: number | null;
+      max_s: number | null;
+      n_24h: number;
+      p95_24h_s: number | null;
+      falhas_24h: number;
+      indisponiveis_24h: number;
+      ultimos: {
+        call_id: number;
+        id_ligacao: number | null;
+        em: string;
+        segundos: number | null;
+        bytes: number | null;
+        ok: boolean;
+        resultado: string | null;
+        motivo: string | null;
+        usuario: string | null;
+        erro: string | null;
+      }[];
+    };
+  };
   alertas: { nivel: "critico" | "atencao"; titulo: string; mensagem: string }[];
 };
 
@@ -382,6 +483,9 @@ export type AlertasResp = {
   intervalo_minutos: number;
   relatorio: { hora: number; dias: string };
 };
+
+/** Alertas abertos de negócio (sem os de sistema) no escopo de quem está logado: o sino de supervisor e monitora. */
+export type Notificacoes = { itens: Alerta[]; total: number; apontamentos?: Apontamento[] };
 
 export type Relatorio = {
   id: number;
@@ -414,6 +518,21 @@ export type ResultadoIn = {
 };
 
 export type TipoTabulacao = "resultado" | "nao_tabulado" | "ignorar";
+
+export type MetaCfg = {
+  chave: string;
+  rotulo: string;
+  unidade: string;
+  sentido: "max" | "min";
+  padrao: number;
+  faixa_atencao_pct: number;
+  minimo: number;
+  maximo: number;
+  so_parametro: boolean;
+  /** null = usando o padrão */
+  global: number | null;
+  equipes: Record<string, number>;
+};
 
 export type RegraTabulacao = {
   tipo: TipoTabulacao;
@@ -521,6 +640,77 @@ async function authJson<T>(path: string, body?: unknown): Promise<T> {
   return r.json();
 }
 
+// ---------------------------------------------------------------- apontamentos (eventos) do operador
+export type GravidadeEvento = "info" | "atencao" | "critico";
+export type EventoTipo = {
+  codigo: string;
+  nome: string;
+  origem: "manual" | "automatico";
+  gravidade_padrao: GravidadeEvento;
+  ativo: boolean;
+  sistema: boolean;
+  ordem: number;
+  descricao: string | null;
+};
+export type Apontamento = {
+  id: number;
+  operador: string;
+  operador_chave: string;
+  grupo: string | null;
+  tipo: string;
+  tipo_nome: string;
+  origem: "manual" | "automatico";
+  gravidade: GravidadeEvento;
+  titulo: string;
+  descricao: string | null;
+  data: string;
+  call_id: number | null;
+  call_data: string | null;
+  valor: number | null;
+  meta: number | null;
+  detalhe: Record<string, unknown> | null;
+  autor_id: number | null;
+  autor_nome: string | null;
+  criado_em: string | null;
+  atualizado_em: string | null;
+  anulado: boolean;
+  anulado_em: string | null;
+  anulado_por: string | null;
+  anulado_motivo: string | null;
+};
+export type EventoFiltros = {
+  operador?: string;
+  grupo?: string;
+  tipo?: string;
+  origem?: string;
+  gravidade?: string;
+  data_inicio?: string;
+  data_fim?: string;
+  incluir_anulados?: boolean;
+  q?: string;
+  page?: number;
+  page_size?: number;
+};
+export type EventoIn = {
+  operador: string;
+  tipo: string;
+  titulo: string;
+  descricao?: string | null;
+  gravidade?: GravidadeEvento;
+  data?: string;
+  call_id?: number | null;
+  grupo?: string | null;
+};
+export type GeracaoEventos = {
+  data_inicio: string;
+  data_fim: string;
+  criados: number;
+  atualizados: number;
+  reabertos: number;
+  anulados: number;
+};
+export type EventosPagina = { total: number; page: number; page_size: number; itens: Apontamento[] };
+
 export const api = {
   estadoAuth: async (): Promise<EstadoAuth> => {
     const r = await fetch("/api/v1/auth/estado", { cache: "no-store" });
@@ -541,11 +731,28 @@ export const api = {
   relatorios: () => get<{ itens: Relatorio[]; canais: { webhook: boolean; email: boolean } }>("/api/v1/relatorios"),
   gerarRelatorio: (enviar: boolean, data?: string) => post<Relatorio>("/api/v1/relatorios/gerar", { enviar, data }),
   enviarRelatorio: (id: number) => post<Relatorio>(`/api/v1/relatorios/${id}/enviar`),
+  notificacoes: () => get<Notificacoes>("/api/v1/notificacoes"),
   testarNotificacao: () => post<{ enviado: boolean; canais?: string[]; erros?: Record<string, string>; motivo?: string }>("/api/v1/notificacoes/teste"),
-  scriptAtivo: () => get<ScriptVersao>("/api/v1/scripts/ativo"),
-  scriptVersoes: () => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes"),
+  scriptAtivo: (modelo?: number | string) => get<ScriptVersao>("/api/v1/scripts/ativo", { modelo }),
+  scriptVersoes: (modelo?: number | string) => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes", { modelo }),
   scriptVersao: (id: number) => get<ScriptVersao>(`/api/v1/scripts/versoes/${id}`),
-  novoRascunhoScript: () => post<ScriptVersao>("/api/v1/scripts/versoes"),
+  /** Cria um rascunho do script a partir de um PDF (títulos viram blocos; perguntas e falas viram itens). Só admin. */
+  importarPdfScript: async (modeloId: number, arquivo: File) => {
+    const fd = new FormData();
+    fd.append("arquivo", arquivo);
+    fd.append("modelo_id", String(modeloId));
+    const r = await fetch("/api/v1/scripts/importar-pdf", { method: "POST", body: fd });
+    await verificar(r);
+    return (await r.json()) as { versao: ScriptVersao; avisos: string[] };
+  },
+  novoRascunhoScript: (modeloId?: number) => enviarJson<ScriptVersao>("/api/v1/scripts/versoes", "POST", { modelo_id: modeloId ?? null }),
+  scriptModelos: () => get<ScriptModelo[]>("/api/v1/scripts/modelos"),
+  criarScriptModelo: (m: { chave: string; nome: string; descricao?: string | null }) => enviarJson<ScriptModelo>("/api/v1/scripts/modelos", "POST", m),
+  editarScriptModelo: (id: number, m: Partial<{ nome: string; descricao: string | null; ativo: boolean }>) =>
+    enviarJson<ScriptModelo>(`/api/v1/scripts/modelos/${id}`, "PATCH", m),
+  scriptRegras: (id: number) => get<ScriptRegra[]>(`/api/v1/scripts/modelos/${id}/regras`),
+  salvarScriptRegras: (id: number, regras: ScriptRegra[]) => enviarJson<ScriptRegra[]>(`/api/v1/scripts/modelos/${id}/regras`, "PUT", regras),
+  trocarScriptAvaliacao: (id: number, modeloId: number) => enviarJson<AvaliacaoCompleta>(`/api/v1/avaliacoes/${id}/script`, "PUT", { modelo_id: modeloId }),
   salvarScript: (id: number, s: ScriptIn) => enviarJson<ScriptVersao>(`/api/v1/scripts/versoes/${id}`, "PUT", s),
   publicarScript: (id: number) => post<ScriptVersao>(`/api/v1/scripts/versoes/${id}/publicar`),
   descartarScript: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/scripts/versoes/${id}`, "DELETE", {}),
@@ -564,6 +771,12 @@ export const api = {
     get<{ total: number; page: number; page_size: number; itens: SupervisaoLinha[] }>("/api/v1/supervisao/avaliacoes", f),
   darCiencia: (id: number, devolutiva: string) => enviarJson<Ciencia>(`/api/v1/avaliacoes/${id}/ciencia`, "POST", { devolutiva }),
   equipes: () => get<Equipes>("/api/v1/equipes"),
+  criarEquipe: (e: { nome: string; descricao?: string | null; grupos: string[] }) => enviarJson<EquipeAdmin>("/api/v1/equipes", "POST", e),
+  editarEquipe: (id: number, e: { nome?: string; descricao?: string | null; grupos?: string[]; ativa?: boolean }) =>
+    enviarJson<EquipeAdmin>(`/api/v1/equipes/${id}`, "PATCH", e),
+  excluirEquipe: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/equipes/${id}`, "DELETE", {}),
+  definirEquipesDoSupervisor: (uid: number, equipe_ids: number[]) =>
+    enviarJson<{ id: number; equipe_ids: number[] }>(`/api/v1/usuarios/${uid}/equipes`, "PUT", { equipe_ids }),
   definirGrupos: (uid: number, grupos: string[]) => enviarJson<{ id: number; grupos: string[] }>(`/api/v1/usuarios/${uid}/grupos`, "PUT", { grupos }),
   pontoDatas: () => get<{ data: string; tem_pausas: boolean }[]>("/api/v1/ponto/datas"),
   pontoRelatorio: (p: { data: string; modo: string; grupo?: string }) => get<PontoRelatorio>("/api/v1/ponto/relatorio", p),
@@ -579,6 +792,15 @@ export const api = {
     enviarJson<PontoConfig>("/api/v1/ponto/config", "PUT", c),
   operador: (nome: string, dias = 30) => get<OperadorResumo>(`/api/v1/operadores/${encodeURIComponent(nome)}/resumo`, { dias }),
   painel: () => get<Painel>("/api/v1/painel"),
+  eventoTipos: () => get<EventoTipo[]>("/api/v1/eventos/tipos"),
+  salvarEventoTipo: (codigo: string, d: Partial<Pick<EventoTipo, "nome" | "ativo" | "gravidade_padrao" | "ordem">>) =>
+    enviarJson<EventoTipo>(`/api/v1/eventos/tipos/${encodeURIComponent(codigo)}`, "PUT", d),
+  eventos: (f: EventoFiltros) => get<EventosPagina>("/api/v1/eventos", f),
+  eventosOperador: (nome: string, f: Omit<EventoFiltros, "operador" | "page" | "page_size"> = {}) =>
+    get<{ operador: string; total: number; itens: Apontamento[] }>(`/api/v1/operadores/${encodeURIComponent(nome)}/eventos`, f),
+  gerarEventos: (data_inicio: string, data_fim: string) => post<GeracaoEventos>("/api/v1/eventos/gerar", { data_inicio, data_fim }),
+  criarEvento: (d: EventoIn) => enviarJson<Apontamento>("/api/v1/eventos", "POST", d),
+  anularEvento: (id: number, motivo: string) => enviarJson<Apontamento>(`/api/v1/eventos/${id}/anular`, "POST", { motivo }),
   analisarAudio: (id: number, refazer = false) => post<Call>(`/api/v1/calls/${id}/analise-audio`, { refazer }),
   sincronizarOperadores: () => post<{ operadores: number; inativos: number; ligacoes_com_equipe: number }>("/api/v1/sync/operadores"),
   pontoDoArgus: (data: string) =>
@@ -587,6 +809,12 @@ export const api = {
   tabulacoes: () => get<TabulacoesResp>("/api/v1/tabulacoes"),
   salvarTabulacao: (id: number, regra: RegraTabulacao) =>
     enviarJson<{ tabulacao: Tabulacao; recalculadas: number; mudaram: number }>(`/api/v1/tabulacoes/${id}`, "PUT", regra),
+  reaplicarSugestoes: () =>
+    post<{ analisadas: number; alteradas: number; recalculadas: number; mudaram: number }>("/api/v1/tabulacoes/reaplicar-sugestoes"),
+  metas: () => get<{ metas: MetaCfg[] }>("/api/v1/config/metas"),
+  salvarMeta: (m: { chave: string; grupo?: string | null; valor: number }) => enviarJson<{ metas: MetaCfg[] }>("/api/v1/config/metas", "PUT", m),
+  restaurarMeta: (chave: string, grupo?: string) =>
+    enviarJson<{ metas: MetaCfg[] }>(`/api/v1/config/metas/${encodeURIComponent(chave)}${grupo ? `?grupo=${encodeURIComponent(grupo)}` : ""}`, "DELETE", {}),
   importarTabulacoes: (arquivo: File) => {
     const fd = new FormData();
     fd.append("arquivo", arquivo);
@@ -595,17 +823,21 @@ export const api = {
   summary: (f: Filters) => get<Summary>("/api/v1/analytics/summary", f),
   timeline: (f: Filters) => get<TimelineRow[]>("/api/v1/analytics/timeline", f),
   horas: (f: Filters) => get<HourRow[]>("/api/v1/analytics/horas", f),
-  calls: (f: Filters, page: number, page_size = 50, ordenar?: "data" | "gravidade") =>
+  calls: (f: Filters, page: number, page_size = 50, ordenar?: "recentes" | "antigas" | "data" | "gravidade") =>
     get<CallsPage>("/api/v1/calls", { ...f, page, page_size, ordenar }),
   call: (id: number) => get<Call>(`/api/v1/calls/${id}`),
   taxonomy: () => get<Taxonomy>("/api/v1/taxonomy"),
   options: () => get<FilterOptions>("/api/v1/analyst/filters-options"),
   saude: () => get<Saude>("/api/v1/saude"),
+  /** Tenta de novo baixar as gravações cujo download falhou nas últimas 24 h. */
   processarPendentes: () => post<{ enfileiradas: number }>("/api/v1/sync/process"),
+  /** Estado da gravação. `preparar` pede o download ao Argus (sem esperar); é GET: o perfil leitura também ouve. */
+  audioEstado: (id: number, p: { preparar?: boolean; tentar_de_novo?: boolean; motivo?: MotivoAudio } = {}) =>
+    get<AudioInfo>(`/api/v1/calls/${id}/audio/estado`, p),
   baixarAudioDeNovo: (id: number) => post<{ enfileirada: boolean }>(`/api/v1/sync/reprocess/${id}`),
   importarLocal: () => post<Record<string, unknown>>("/api/v1/sync/local"),
   sincronizarArgus: (p: { ultimos_minutos?: number; data_inicio?: string; data_fim?: string }) =>
-    post<{ ok: boolean; ligacoes: number; enfileiradas: number }>("/api/v1/sync/argus", p),
+    post<{ ok: boolean; ligacoes: number; sem_tabulacao?: number }>("/api/v1/sync/argus", p),
   cruzar: (arquivo?: File) => {
     const fd = new FormData();
     if (arquivo) fd.append("arquivo", arquivo);
@@ -623,22 +855,55 @@ export const exportTabulacoesUrl = "/api/v1/tabulacoes/exportar";
 export const exportSupervisaoUrl = (f: SupervisaoFiltros) => `/api/v1/supervisao/exportar${qs(f)}`;
 export const gravacoesZipUrl = (f: Filters) => `/api/v1/calls/gravacoes.zip${qs(f)}`;
 
-/** Baixa o .zip das gravações filtradas. Devolve quantas entraram e quantas ficaram sem áudio. */
-export async function baixarGravacoesZip(f: Filters) {
-  const r = await fetch(gravacoesZipUrl(f), { cache: "no-store" });
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Monta o .zip das gravações filtradas no servidor (baixa do Argus as que faltam) e baixa quando fica pronto.
+ *  `progresso` recebe o job a cada consulta. Devolve quantas entraram e quantas ficaram sem áudio. */
+export async function baixarGravacoesZip(f: Filters, progresso?: (j: ZipJob) => void) {
+  const r = await fetch(`/api/v1/calls/gravacoes-zip${qs(f)}`, { method: "POST" });
   await verificar(r);
-  const blob = await r.blob();
-  const nome = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "gravacoes.zip";
-  const url = URL.createObjectURL(blob);
-  const a = Object.assign(document.createElement("a"), { href: url, download: decodeURIComponent(nome) });
+  let j: ZipJob = await r.json();
+  progresso?.(j);
+  while (j.status !== "pronto") {
+    if (j.status === "erro") throw new Error(j.erro ?? "Falha ao montar o .zip.");
+    await esperar(1500);
+    j = await get<ZipJob>(`/api/v1/calls/gravacoes-zip/${j.id}`);
+    progresso?.(j);
+  }
+  // o próprio navegador baixa (o arquivo pode ser grande: não passa pela memória da página)
+  const a = Object.assign(document.createElement("a"), { href: `/api/v1/calls/gravacoes-zip/${j.id}/arquivo`, download: j.nome });
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return { incluidas: Number(r.headers.get("x-gravacoes-incluidas") ?? 0), semAudio: Number(r.headers.get("x-gravacoes-sem-audio") ?? 0) };
+  return { incluidas: j.incluidas, semAudio: j.sem_audio };
 }
 
 export const pontoExportUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar${qs(p)}`;
+// ---------------------------------------------------------------- painel de desempenho
+export type StatusCelula = "ok" | "atencao" | "ruim" | "sem_dado" | null;
+export type ColunaDesempenho = {
+  chave: string;
+  rotulo: string;
+  unidade: string;
+  formato: "duracao" | "segundos" | "pct" | "decimal" | "inteiro";
+  meta: number | null;
+  sentido: "max" | "min" | null;
+  grupo_coluna: string;
+};
+export type CelulaDesempenho = { v: number | null; status: StatusCelula; meta: number | null };
+export type LinhaDesempenho = { chave: string; nome: string; equipe: string | null; grupo?: string | null; operadores?: number; celulas: Record<string, CelulaDesempenho> };
+export type Desempenho = {
+  periodo: { data_inicio: string; data_fim: string; dias: number };
+  agrupar: "operador" | "equipe";
+  escopo: { restrito: boolean; grupos: string[] | null };
+  colunas: ColunaDesempenho[];
+  linhas: LinhaDesempenho[];
+  totais: LinhaDesempenho;
+};
+export type DesempenhoFiltros = { data_inicio?: string; data_fim?: string; grupo?: string; agrupar?: "operador" | "equipe" };
+export const desempenho = (f: DesempenhoFiltros) => get<Desempenho>("/api/v1/desempenho", f);
+export const desempenhoXlsxUrl = (f: DesempenhoFiltros) => `/api/v1/desempenho/exportar.xlsx${qs({ ...f, agrupar: undefined })}`;
+
 export const operadorUrl = (nome: string) => `/operadores/${encodeURIComponent(nome)}`;
 export const exportXlsxUrl = (f: Filters) => `/api/v1/calls/export.xlsx${qs(f)}`;
 export const exportSupervisaoXlsxUrl = (f: SupervisaoFiltros) => `/api/v1/supervisao/exportar.xlsx${qs(f)}`;

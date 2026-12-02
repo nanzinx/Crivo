@@ -93,7 +93,7 @@ Cada gravação baixada entra na **fila da monitoria**. A monitora ouve e regist
 <td valign="top">
 
 ### 👥 Perfis
-A **monitora de qualidade** registra os resultados; o **supervisor** acompanha, confirma tabulações e cuida dos alertas; o perfil **só leitura** consulta. Cada avaliação fica no nome de quem avaliou.
+A **monitora de qualidade** registra os resultados; o **supervisor** acompanha a equipe dele e confirma tabulações; o perfil **só leitura** consulta. **Alertas e relatórios** e **Saúde do sistema** são só do administrador (e do só leitura, para consultar); supervisor e monitora recebem os alertas de negócio pelo sino de **Notificações** (o supervisor, só os das equipes dele). Cada avaliação fica no nome de quem avaliou.
 
 </td>
 </tr>
@@ -496,6 +496,16 @@ As listas que a monitoria manda no BenHub saem em **Excel (.xlsx)** com a identi
 
 O CSV continua disponível, para outros sistemas.
 
+### Gravações sob demanda (retenção de 48 h)
+
+O BenCrivo recebe a lista de ligações do Argus a cada poucos minutos, mas **não baixa as gravações na hora**. A gravação é buscada no Argus só quando alguém aperta **Ouvir**, abre a **avaliação** ou exporta o **.zip**. Enquanto isso, a tela mostra "Buscando a gravação no Argus… Ns".
+
+- A análise do áudio (fala de cada lado, bip de caixa postal) roda no primeiro download e fica salva.
+- O arquivo é apagado do servidor `AUDIO_RETENCAO_HORAS` (48) depois do **último acesso**; cada vez que alguém ouve, o prazo renova. Se for preciso de novo, é baixado outra vez do Argus.
+- Gravações do acervo local (`RECORDINGS_DIR`) nunca são apagadas.
+- Duas pessoas pedindo a mesma gravação geram um só download. Quem pediu cada download fica registrado (LGPD).
+- A **Saúde do sistema** mostra quanto o Argus demora (tempo típico, p95, máximo), falhas e espaço em disco.
+
 ### Baixar as gravações (.zip)
 
 Em **Ligações**, o botão **Baixar gravações (.zip)** junta as gravações da lista filtrada num único arquivo, pronto para mandar no BenHub. As pastas seguem esta ordem:
@@ -505,7 +515,7 @@ Equipe/Operador/Cliente/Tabulação/2026-11-20_170917_lig900000073.mp3
 ```
 
 - Use os filtros da tela para escolher o que vai no arquivo: período, operador, resultado, só avaliadas etc.
-- Junto vai `lista_gravacoes.xlsx` (com a identidade da BenConsig). Ela traz os dados de cada ligação e um link **Ouvir** que toca a gravação depois de extrair o .zip. As ligações sem gravação no servidor aparecem marcadas.
+- Junto vai `lista_gravacoes.xlsx` (com a identidade da BenConsig). Ela traz os dados de cada ligação e um link **Ouvir** que toca a gravação depois de extrair o .zip. As que ainda não estão no servidor são buscadas no Argus na hora (4 por vez, com o progresso na tela); as que falharem aparecem na planilha com o motivo.
 - Limite de `ZIP_MAX_GRAVACOES` (1000) gravações por arquivo. Acima disso, filtre um período menor.
 - Monitora, administrador e supervisor (só a própria equipe) podem baixar. O perfil só leitura, não.
 
@@ -660,6 +670,7 @@ Use o botão **Testar** da tela para conferir o envio.
 | `GET` / `POST` | `/api/v1/relatorios` · `/api/v1/relatorios/gerar?enviar=true` | Lista / gera (e envia) o relatório do dia |
 | `GET` | `/api/v1/relatorios/{id}/html` | Versão de e-mail do relatório |
 | `POST` | `/api/v1/notificacoes/teste` | Envia uma mensagem de teste pelos canais configurados |
+| `GET` | `/api/v1/notificacoes` | Alertas abertos sem os de sistema, no escopo da equipe de quem está logado (o sino) |
 
 **Filtros** (os mesmos em listagem, exportação e analytics, então cards, gráficos e tabela sempre batem): `data_inicio`, `data_fim`, `categoria`, `subcategoria`, `operador`, `tronco`, `campanha`, `telefone`, `tipo_agente`, `tipo_discagem`, `desligado_por`, `divergencia`, `gravidade`, `nao_ligar`, `revisao` (fila da monitoria), `revisado` (já avaliada), `status`, `q`. A listagem aceita `ordenar=gravidade`.
 

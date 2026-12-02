@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..models import Avaliacao, Call
 from ..taxonomy import label_cat, label_sub
-from . import notificacoes, ponto
-from .planilha import (DATAHORA, DECIMAL, DURACAO, HORA, INTEIRO, PCT, AMBAR, AMBAR_SUAVE, Coluna, Destaque, Pasta,
-                       seg, sim_nao)
+from . import desempenho as desemp
+from . import metas, notificacoes, ponto
+from .planilha import (DATAHORA, DECIMAL, DURACAO, HORA, INTEIRO, PCT, AMBAR, AMBAR_SUAVE, AZUL_ESCURO, FONTE, VERMELHO,
+                       VERMELHO_SUAVE, Coluna, Destaque, Pasta, seg, sim_nao)
 
-STATUS = {"pendente": "Aguardando gravação", "pendente_avaliacao": "Aguardando avaliação",
+STATUS = {"pendente": "Sem gravação", "pendente_avaliacao": "Aguardando avaliação",
           "em_avaliacao": "Em avaliação", "avaliada": "Avaliada", "nao_avaliavel": "Não avaliável",
           "erro": "Erro no download"}
 GRAVIDADE = {"alta": "Alta", "media": "Média", "baixa": "Baixa"}
@@ -212,10 +213,12 @@ def ponto_dia(linhas: list, dia: date, completo: bool, grupo: str | None, autor:
 
 
 # --------------------------------------------------------------------------- lista do .zip
-def lista_gravacoes(itens: list[tuple[Call, Avaliacao | None, str, bool]], autor: str | None) -> bytes:
-    """`itens` = (ligação, avaliação, caminho no .zip, tem gravação). Os links abrem o áudio na pasta extraída."""
+def lista_gravacoes(itens: list[tuple], autor: str | None) -> bytes:
+    """`itens` = (ligação, avaliação, caminho no .zip, tem gravação[, por que ficou de fora]). Os links abrem o áudio
+    na pasta extraída; a que ficou de fora mostra o motivo (sem gravação, o Argus não tem, falha no download...)."""
+    itens = [(*i, None)[:5] for i in itens]
     p = Pasta("Gravações exportadas", "Pastas: Equipe / Operador / Cliente / Tabulação", autor)
-    incl = sum(1 for *_, ok in itens if ok)
+    incl = sum(1 for *_, ok, _m in itens if ok)
     p.indicadores([("Ligações", len(itens), INTEIRO), ("Gravações no arquivo", incl, INTEIRO),
                    ("Sem gravação", len(itens) - incl, INTEIRO),
                    ("Equipes", len({c.grupo_origem for c, *_ in itens}), INTEIRO),
@@ -230,12 +233,121 @@ def lista_gravacoes(itens: list[tuple[Call, Avaliacao | None, str, bool]], autor
                c.operador_nome or "", c.cliente_identificado or c.nome_esperado or "", c.telefone or "",
                c.tabulacao_operador or "", label_cat(c.categoria) if c.categoria else "",
                a.nota if a and a.nota is not None else None, seg(c.duracao_segundos),
-               caminho if ok else "sem gravação no servidor"] for c, a, caminho, ok in itens]
+               caminho if ok else (motivo or "sem gravação no servidor")] for c, a, caminho, ok, motivo in itens]
     p.tabela("Gravações", colunas, linhas, destaques=[Destaque('$A2="—"', AMBAR_SUAVE, AMBAR, False)],
-             escala_cor=(10, 40, 70, 100), legenda="Amarelo: ligação sem gravação no servidor (não está no .zip).")
+             escala_cor=(10, 40, 70, 100),
+             legenda="Amarelo: gravação que não está no .zip; a última coluna diz por quê.")
     por = Counter((c.grupo_origem or "Sem equipe", c.operador_nome or "Sem operador") for c, *_ in itens)
     aba = p.tabela("Por operador", [Coluna("Equipe", 24), Coluna("Operador", 28),
                                     Coluna("Ligações", 11, INTEIRO, "center", total="soma")],
                    [[e, o, n] for (e, o), n in sorted(por.items())])
     p.grafico(aba, "Ligações por operador", 2, 3, min(len(por), 20) + 1, eixo="ligações")
+    return p.bytes()
+
+
+# --------------------------------------------------------------------------- desempenho (L7)
+_FORMATOS = {"duracao": DURACAO, "segundos": DECIMAL, "pct": PCT, "decimal": DECIMAL, "inteiro": INTEIRO}
+_SENTIDO = {"max": "Não passar de", "min": "No mínimo"}
+
+
+def _num(col: "desemp.Col", v):
+    """Valor da célula na unidade da planilha (durações viram fração de dia, como o Excel guarda)."""
+    return seg(v) if col.formato == "duracao" and v is not None else v
+
+
+def _letra(j: int) -> str:
+    from openpyxl.utils import get_column_letter
+
+    return get_column_letter(j)
+
+
+def _destaques_desempenho(linhas: list[dict], primeira_coluna: int) -> list[Destaque]:
+    """Uma regra vermelha e uma âmbar por coluna e por trecho de linhas com a mesma meta (a meta muda de equipe para equipe)."""
+    out = []
+    for j, col in enumerate(desemp.COLUNAS, start=primeira_coluna):
+        letra, i = _letra(j), 0
+        while i < len(linhas):
+            meta = linhas[i]["celulas"][col.chave]["meta"]
+            k = i
+            while k + 1 < len(linhas) and linhas[k + 1]["celulas"][col.chave]["meta"] == meta:
+                k += 1
+            lim = desemp.limiares(col, meta)
+            if lim:
+                sentido, atencao, ruim = lim
+                f = 1 / 86400 if col.formato == "duracao" else 1
+                de, ate, ref = i + 2, k + 2, f"{letra}{i + 2}"
+                op = ">" if sentido == "max" else "<"
+                for alvo, cor_f, cor_t in ((ruim, VERMELHO_SUAVE, VERMELHO), (atencao, AMBAR_SUAVE, AMBAR)):
+                    out.append(Destaque(f"AND(ISNUMBER({ref}),{ref}{op}{alvo * f!r})", cor_f, cor_t, alvo is ruim,
+                                        coluna=letra, de=de, ate=ate))
+            i = k + 1
+    return out
+
+
+def _aba_desempenho(p: Pasta, nome: str, d: dict, equipe: bool, legenda: str):
+    primeira = ("Equipe", "Operadores") if equipe else ("Operador", "Equipe")
+    colunas = [Coluna(primeira[0], 28), Coluna(primeira[1], 16 if equipe else 22, INTEIRO if equipe else None, "center" if equipe else "left")]
+    for c in desemp.COLUNAS:
+        colunas.append(Coluna(f"{c.grupo}\n{c.rotulo}", 12 if len(c.rotulo) < 14 else 15, _FORMATOS[c.formato], "center"))
+    linhas = d["linhas"] if equipe else sorted(d["linhas"], key=lambda r: ((r["equipe"] or "").casefold(), r["nome"].casefold()))
+    dados = [[r["nome"], r["operadores"] if equipe else r["equipe"] or ""] +
+             [_num(c, r["celulas"][c.chave]["v"]) for c in desemp.COLUNAS] for r in linhas]
+    ws = p.tabela(nome, colunas, dados, destaques=_destaques_desempenho(linhas, 3), legenda=legenda)
+    if dados:  # linha de totais ponderados (soma de numeradores e denominadores), fora do filtro
+        t, r = d["totais"], len(dados) + 2
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+        valores = ["Total", t["operadores"] if equipe else ""] + [_num(c, t["celulas"][c.chave]["v"]) for c in desemp.COLUNAS]
+        for j, (c, v) in enumerate(zip(colunas, valores), start=1):
+            cel = ws.cell(r, j, v)
+            cel.font = Font(name=FONTE, size=10, bold=True, color=AZUL_ESCURO)
+            cel.fill = PatternFill("solid", start_color="FFE8F1FB", end_color="FFE8F1FB")
+            cel.border = Border(top=Side(style="medium", color="FF0756A8"))
+            cel.alignment = Alignment(horizontal=c.alinhar, vertical="center")
+            if c.formato:
+                cel.number_format = c.formato
+        ws.freeze_panes = "C2"
+    return ws
+
+
+def desempenho(db, dados: "desemp.Dados", autor: str | None) -> bytes:
+    """Painel de desempenho em Excel: Resumo, Operadores, Equipes e Metas (legenda das cores)."""
+    ops, eqs = desemp.montar(dados, "operador"), desemp.montar(dados, "equipe")
+    t = ops["totais"]["celulas"]
+    v = lambda k: t[k]["v"]  # noqa: E731
+    p = Pasta("Desempenho dos operadores",
+              f"{dados.ini.strftime('%d/%m/%Y')} a {dados.fim.strftime('%d/%m/%Y')} · indicadores por operador e por equipe", autor)
+    p.indicadores([
+        ("Operadores", len(ops["linhas"]), INTEIRO), ("Ligações", v("ligacoes"), INTEIRO),
+        ("TMA", seg(v("tma")), DURACAO), ("Nota média", v("nota"), DECIMAL),
+        ("% divergência", v("divergencia"), PCT), ("Falhas críticas", v("falhas"), INTEIRO),
+        ("Atrasos", v("atrasos"), INTEIRO), ("Vendas", v("vendas"), INTEIRO),
+        ("Avaliações", v("avaliacoes"), INTEIRO), ("Tempo de reação (s)", v("reacao"), DECIMAL),
+        ("% mudas", v("mudas"), PCT), ("Apontamentos críticos", v("apont_criticos"), INTEIRO),
+    ])
+    p.filtros([("De", dados.ini.strftime("%d/%m/%Y")), ("Até", dados.fim.strftime("%d/%m/%Y"))]
+              + ([("Equipe", dados.grupo_filtro)] if dados.grupo_filtro else []))
+    p.nota("Vermelho: fora da meta e da faixa de atenção · âmbar: acima do limite, dentro da faixa de atenção. "
+           "Cada operador é comparado com a meta da própria equipe (aba Metas).")
+    leg = ("Vermelho: fora da meta · âmbar: atenção (perto da meta) · sem cor: dentro da meta ou sem meta. "
+           "Linha Total: soma dos numeradores e denominadores, ponderada pelo volume de cada indicador. TMO ainda não disponível no Argus.")
+    _aba_desempenho(p, "Operadores", ops, False, leg)
+    aba = _aba_desempenho(p, "Equipes", eqs, True, leg)
+    p.grafico(aba, "Ligações por equipe", 1, 3, len(eqs["linhas"]) + 1, eixo="ligações")
+    gravadas = metas.definidos(db)
+    linhas = []
+    for c in desemp.COLUNAS:
+        if not (c.meta or c.zero):
+            continue
+        sentido = "max" if c.zero else metas.METAS[c.meta][2]
+        faixa = 0 if c.zero else metas.METAS[c.meta][4]
+        por_equipe = "; ".join(f"{g}: {x:g}" for (k, g), x in sorted(gravadas.items()) if k == c.meta and g != metas.GLOBAL)
+        meta = dados.m.da_coluna(c, None)  # na unidade da coluna (TMP em segundos)
+        linhas.append([f"{c.grupo} · {c.rotulo}", _SENTIDO[sentido], "qualquer valor > 0" if c.zero else "desligada" if meta is None else meta,
+                       "ocorrências" if c.zero else c.unidade, faixa, por_equipe or "—"])
+    p.tabela("Metas", [Coluna("Indicador", 34), Coluna("Regra", 16), Coluna("Meta global", 16, "General", "center"),
+                       Coluna("Unidade", 10, None, "center"), Coluna("Faixa de atenção (%)", 14, INTEIRO, "center"),
+                       Coluna("Metas por equipe", 60)], linhas,
+             legenda="Metas editáveis em Configuração. A faixa de atenção é quanto além da meta ainda é só atenção (âmbar). "
+                     "Ligação curta = abaixo de %s s (TMA considera só as demais)." % f"{dados.m('curta_seg'):g}")
     return p.bytes()

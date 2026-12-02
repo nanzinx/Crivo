@@ -1,6 +1,6 @@
 import logging
 
-from sqlalchemy import Boolean, DateTime, create_engine, inspect, text
+from sqlalchemy import Boolean, DateTime, bindparam, create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -9,7 +9,8 @@ from .config import settings
 log = logging.getLogger("database")
 
 _db_url = settings.resolved_database_url
-_args = {"check_same_thread": False} if _db_url.startswith("sqlite") else {}
+# SQLite: várias threads (API, fila de downloads, .zip) escrevem ao mesmo tempo; espera até 15 s pelo lock
+_args = {"check_same_thread": False, "timeout": 15} if _db_url.startswith("sqlite") else {}
 engine = create_engine(_db_url, connect_args=_args, future=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
@@ -49,8 +50,10 @@ def init_db(eng: Engine | None = None):
 
     from .services import ponto  # controle de ponto: configuração inicial = aba Config da planilha
 
+    from .services import eventos  # tipos de apontamento de fábrica (idempotente)
+
     with Session(eng) as db:
-        if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db):
+        if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db) | eventos.seed_tipos(db):
             db.commit()
 
 
@@ -131,7 +134,98 @@ def _001_monitoria_humana(eng: Engine) -> None:
         pipeline.recalcular(db)
 
 
-MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana)]
+def _002_audio_sob_demanda(eng: Engine) -> None:
+    """Gravações do Argus passam a ser baixadas sob demanda e apagadas 48 h depois do último acesso.
+
+    - índices das colunas novas (bancos antigos ganham só as colunas no ALTER TABLE);
+    - arquivo no disco -> `disponivel`, com o acesso contando a partir de agora (48 h de carência);
+    - arquivo sumido: baixável do Argus -> `nao_baixado` (baixa de novo ao ouvir); senão -> `indisponivel`;
+    - erro no download -> volta para a fila da monitora (`pendente_avaliacao`) com o áudio `falhou`;
+    - `pendente` com campanha (gravação no Argus) -> `pendente_avaliacao`: a fila recebe ligações sem áudio.
+    """
+    import os
+
+    from . import models
+
+    agora = models.agora()
+    baixavel = "(id_campanha IS NOT NULL AND id_ligacao IS NOT NULL)"
+
+    def com_t(sql: str):  # a data entra tipada, no mesmo formato que o ORM grava (SQLite guarda texto)
+        return text(sql).bindparams(bindparam("t", type_=DateTime)) if ":t" in sql else text(sql)
+
+    with eng.begin() as conn:
+        for col in ("audio_status", "audio_ultimo_acesso_em"):
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_calls_{col} ON calls ({col})"))
+
+        # 1. gravações já baixadas (ou do acervo local): no disco ou não?
+        rows = conn.execute(text(f"SELECT id, caminho_audio, {baixavel} AS baixavel FROM calls "
+                                 "WHERE caminho_audio IS NOT NULL AND audio_status IS NULL")).all()
+        no_disco, sumidas, perdidas = [], [], []
+        for r in rows:
+            if os.path.isfile(r.caminho_audio):
+                no_disco.append(r.id)
+            elif r.baixavel:
+                sumidas.append(r.id)
+            else:
+                perdidas.append(r.id)
+        for ids, sql in (
+            (no_disco, "audio_status = 'disponivel', audio_ultimo_acesso_em = :t"),
+            (sumidas, "audio_status = 'nao_baixado', caminho_audio = NULL"),
+            (perdidas, "audio_status = 'indisponivel'"),  # acervo local fora do ar: o caminho fica
+        ):
+            for i in range(0, len(ids), 500):
+                lote = dict(enumerate(ids[i:i + 500]))
+                marcas = ", ".join(f":i{n}" for n in lote)
+                conn.execute(com_t(f"UPDATE calls SET {sql} WHERE id IN ({marcas})"),
+                             {"t": agora, **{f"i{n}": v for n, v in lote.items()}})
+
+        # 2. download que falhou: a ligação volta para a fila; o áudio fica "falhou" (tenta de novo ao ouvir)
+        conn.execute(com_t(
+            "UPDATE calls SET status = 'pendente_avaliacao', "
+            f"audio_status = CASE WHEN audio_status IS NOT NULL THEN audio_status WHEN {baixavel} THEN 'falhou' "
+            "ELSE 'indisponivel' END, "
+            "audio_erro = erro, audio_erro_em = :t, erro = NULL "
+            "WHERE status = 'erro' AND (erro IS NULL OR erro LIKE 'download:%')"), {"t": agora})
+
+        # 3. esperando o download: agora entram direto na fila da monitora
+        conn.execute(text(f"UPDATE calls SET status = 'pendente_avaliacao' WHERE status = 'pendente' AND {baixavel}"))
+        conn.execute(text(f"UPDATE calls SET audio_status = 'nao_baixado' "
+                          f"WHERE audio_status IS NULL AND caminho_audio IS NULL AND {baixavel}"))
+    log.info("migração áudio sob demanda: %d no disco, %d a baixar de novo, %d sem arquivo",
+             len(no_disco), len(sumidas), len(perdidas))
+
+
+def _003_script_modelos(eng: Engine) -> None:
+    """Scripts por campanha/grupo: cria o modelo `padrao` ("Script de vendas") e põe nele as versões sem modelo.
+
+    Independe das outras migrações (só usa script_modelos e script_versoes).
+    """
+    from .services import script
+
+    with Session(bind=eng, autoflush=False, expire_on_commit=False) as db:
+        m = script.garantir_padrao(db)
+        n = db.execute(text("UPDATE script_versoes SET modelo_id = :m WHERE modelo_id IS NULL"), {"m": m.id}).rowcount
+        db.commit()
+    log.info("migração scripts por modelo: %d versões associadas ao modelo padrão", n or 0)
+
+
+def _004_script_ura(eng: Engine) -> None:
+    """Cria o modelo "Script de Vendas URA" (chave `ura`) com a versão 1 publicada e sem regras.
+
+    O admin vincula campanhas/grupos em Configuração › Scripts por campanha. Roda uma vez só: se o modelo for
+    apagado depois, não é recriado.
+    """
+    from .services import script
+
+    with Session(bind=eng, autoflush=False, expire_on_commit=False) as db:
+        script.garantir_padrao(db)  # a URA não pode vir antes do padrão (o seed do padrão olha as versões dele)
+        criou = script.criar_ura(db) is not None
+        db.commit()
+    log.info("migração script URA: %s", "modelo criado" if criou else "modelo já existia")
+
+
+MIGRACOES = [("001_monitoria_humana", _001_monitoria_humana), ("002_audio_sob_demanda", _002_audio_sob_demanda),
+             ("003_script_modelos", _003_script_modelos), ("004_script_ura", _004_script_ura)]
 
 
 def migrar_dados(eng: Engine | None = None) -> list[str]:

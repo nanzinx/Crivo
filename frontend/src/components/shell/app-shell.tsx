@@ -2,28 +2,34 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
+import { Bot, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users, Table2 } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
-import { Activity, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListChecks, ListMusic, Moon, Sun, MonitorSmartphone } from "lucide-react";
+import { Activity, Bell, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListMusic, Moon, Settings2, Sun, MonitorSmartphone } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState, type ReactNode } from "react";
+import { fmtData, valorContraMeta } from "@/components/eventos/timeline";
 import { PlayerBar } from "@/components/player/player-bar";
 import { usePlayer } from "@/components/player/player-context";
-import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { PAPEIS_SISTEMA } from "@/components/so-para";
+import { api, operadorUrl, type Alerta, type Apontamento, type Papel } from "@/lib/api";
+import { cn, fmtAgo } from "@/lib/utils";
 
-const NAV = [
+type ItemNav = { href: string; label: string; short: string; icon: typeof LayoutDashboard; soDesktop?: boolean; papeis?: Papel[] };
+
+/** `papeis`: só esses perfis veem o item (com o login desligado, todos). Sem `papeis`, todo mundo vê. */
+const NAV: ItemNav[] = [
   { href: "/", label: "Visão geral", short: "Visão", icon: LayoutDashboard },
   { href: "/ligacoes", label: "Ligações", short: "Ligações", icon: ListMusic },
   { href: "/monitoria", label: "Monitoria", short: "Monitoria", icon: ClipboardCheck },
   { href: "/supervisao", label: "Supervisão", short: "Supervisão", icon: Users },
+  { href: "/desempenho", label: "Desempenho", short: "Desempenho", icon: Table2, soDesktop: true },
   { href: "/ponto", label: "Controle de ponto", short: "Ponto", icon: Clock },
-  { href: "/script", label: "Script de vendas", short: "Script", icon: ScrollText, soDesktop: true },
-  { href: "/tabulacoes", label: "Modelo de tabulação", short: "Tabulação", icon: ListChecks, soDesktop: true },
-  { href: "/alertas", label: "Alertas e relatórios", short: "Alertas", icon: BellRing },
-  { href: "/saude", label: "Saúde do sistema", short: "Saúde", icon: Activity, soDesktop: true },
+  { href: "/script", label: "Scripts", short: "Script", icon: ScrollText, soDesktop: true },
+  { href: "/alertas", label: "Alertas e relatórios", short: "Alertas", icon: BellRing, papeis: PAPEIS_SISTEMA },
+  { href: "/saude", label: "Saúde do sistema", short: "Saúde", icon: Activity, soDesktop: true, papeis: PAPEIS_SISTEMA },
+  { href: "/configuracao", label: "Configuração", short: "Config", icon: Settings2, soDesktop: true, papeis: ["admin"] },
 ];
 
 export function Logo({ className }: { className?: string }) {
@@ -86,7 +92,8 @@ function ThemeToggle({ compact }: { compact?: boolean }) {
 }
 
 function LiveBadge({ compacto }: { compacto?: boolean }) {
-  const { data } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 30_000 });
+  const { veSistema } = useAuth();
+  const { data } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 30_000, enabled: veSistema });
   const criticos = data?.alertas.filter((a) => a.nivel === "critico").length ?? 0;
   const atencao = data?.alertas.filter((a) => a.nivel === "atencao").length ?? 0;
   const tone = !data ? "bg-ink-muted" : criticos ? "bg-critical" : atencao ? "bg-warn" : "bg-good";
@@ -103,6 +110,177 @@ function LiveBadge({ compacto }: { compacto?: boolean }) {
       </span>
       {!compacto && label}
     </Link>
+  );
+}
+
+const VISTAS = "bencrivo.notificacoes.vistas";
+const VISTAS_APONT = "bencrivo.notificacoes.apontamentos.vistos";
+
+function lerVistas(chave: string): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(chave) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [];
+  } catch {
+    return []; // navegação privada ou valor estranho: tudo conta como novo
+  }
+}
+
+/** Sino de supervisor e monitora: alertas abertos da equipe (sem os de sistema). "Visto" fica só neste navegador. */
+function Notificacoes({ compacto, lateral }: { compacto?: boolean; lateral?: boolean }) {
+  const { usuario } = useAuth();
+  const { data } = useQuery({ queryKey: ["notificacoes"], queryFn: api.notificacoes, refetchInterval: 60_000 });
+  const [aberto, setAberto] = useState(false);
+  const [vistas, setVistas] = useState<number[]>([]);
+  const [vistasApont, setVistasApont] = useState<number[]>([]);
+  useEffect(() => {
+    setVistas(lerVistas(VISTAS));
+    setVistasApont(lerVistas(VISTAS_APONT));
+  }, []);
+  const itens = data?.itens ?? [];
+  const apontamentos = data?.apontamentos ?? [];
+  const novas = itens.filter((a) => !vistas.includes(a.id));
+  const novosApont = apontamentos.filter((a) => !vistasApont.includes(a.id));
+  const total = novas.length + novosApont.length;
+  const critica = novas.some((a) => a.nivel === "critico") || novosApont.length > 0; // os apontamentos do sino são sempre críticos
+  const abrir = () => {
+    setAberto((v) => !v);
+    if (!itens.length && !apontamentos.length) return;
+    const ids = itens.map((a) => a.id); // guarda só as atuais: a lista não cresce para sempre
+    const idsApont = apontamentos.map((a) => a.id);
+    setVistas(ids);
+    setVistasApont(idsApont);
+    try {
+      localStorage.setItem(VISTAS, JSON.stringify(ids));
+      localStorage.setItem(VISTAS_APONT, JSON.stringify(idsApont));
+    } catch {
+      /* sem armazenamento: só não lembra */
+    }
+  };
+  const rotulo = total ? `${total} notificação(ões) nova(s)` : "Notificações";
+  return (
+    <div className="relative">
+      <button
+        onClick={abrir}
+        aria-expanded={aberto}
+        aria-label={rotulo}
+        title={rotulo}
+        className={cn(
+          "relative flex items-center gap-2 rounded-xl text-xs text-ink-2 transition hover:bg-raised",
+          compacto ? (lateral ? "w-full justify-center py-1.5" : "h-9 w-9 justify-center") : "w-full px-2 py-1.5",
+        )}
+      >
+        <span className="relative">
+          <Bell className="h-[18px] w-[18px]" />
+          {total > 0 && (
+            <span
+              className={cn(
+                "absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[9px] font-bold",
+                critica ? "bg-critical text-white" : "bg-warn text-[#0b0b0b]",
+              )}
+            >
+              {total}
+            </span>
+          )}
+        </span>
+        {!compacto && <span>{rotulo}</span>}
+      </button>
+      <AnimatePresence>
+        {aberto && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setAberto(false)} />
+            <motion.div
+              initial={{ opacity: 0, y: compacto && !lateral ? -4 : 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className={cn(
+                "card absolute z-50 w-80 max-w-[calc(100vw-2rem)] p-1.5 text-sm shadow-pop",
+                lateral ? "bottom-0 left-12" : compacto ? "right-0 top-11" : "bottom-12 left-0",
+              )}
+            >
+              <div className="flex items-baseline justify-between px-2.5 py-1.5">
+                <span className="font-semibold">Notificações</span>
+                <span className="text-[11px] text-ink-muted">
+                  {usuario?.papel === "supervisor" ? "das suas equipes" : "alertas abertos"}
+                </span>
+              </div>
+              {itens.length === 0 && apontamentos.length === 0 ? (
+                <p className="px-2.5 py-4 text-center text-xs text-ink-muted">{data ? "Nenhum alerta aberto. Tudo certo." : "Carregando…"}</p>
+              ) : (
+                <div className="max-h-[60vh] overflow-y-auto">
+                  {itens.length > 0 && (
+                    <ul>
+                      {itens.map((a) => (
+                        <ItemNotificacao key={a.id} a={a} fechar={() => setAberto(false)} />
+                      ))}
+                    </ul>
+                  )}
+                  {apontamentos.length > 0 && (
+                    <>
+                      <p className="px-2.5 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-ink-muted">Apontamentos críticos · 3 dias</p>
+                      <ul>
+                        {apontamentos.map((e) => (
+                          <ItemApontamento key={e.id} e={e} fechar={() => setAberto(false)} />
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function ItemApontamento({ e, fechar }: { e: Apontamento; fechar: () => void }) {
+  const vsMeta = valorContraMeta(e);
+  return (
+    <li>
+      <Link href={operadorUrl(e.operador)} onClick={fechar} className="flex gap-2.5 rounded-lg px-2.5 py-2 hover:bg-raised">
+        <Bot className="mt-0.5 h-3.5 w-3.5 shrink-0 text-critical" aria-hidden />
+        <span className="min-w-0">
+          <span className="block font-medium leading-snug">{e.titulo}</span>
+          <span className="line-clamp-2 block text-xs text-ink-2">
+            {e.operador}
+            {vsMeta ? ` · ${vsMeta}` : ""}
+          </span>
+          <span className="block text-[11px] text-ink-muted">
+            {e.grupo ? `${e.grupo} · ` : ""}
+            {fmtData(e.data)}
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function ItemNotificacao({ a, fechar }: { a: Alerta; fechar: () => void }) {
+  const corpo = (
+    <>
+      <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", a.nivel === "critico" ? "bg-critical" : "bg-warn")} aria-hidden />
+      <span className="min-w-0">
+        <span className="block font-medium leading-snug">{a.titulo}</span>
+        <span className="line-clamp-2 block text-xs text-ink-2">{a.mensagem}</span>
+        <span className="block text-[11px] text-ink-muted">
+          {a.grupo ? `${a.grupo} · ` : ""}
+          {fmtAgo(a.aberto_em)}
+        </span>
+      </span>
+    </>
+  );
+  const cls = "flex gap-2.5 rounded-lg px-2.5 py-2";
+  return (
+    <li>
+      {a.link ? (
+        <Link href={a.link} onClick={fechar} className={cn(cls, "hover:bg-raised")}>
+          {corpo}
+        </Link>
+      ) : (
+        <div className={cls}>{corpo}</div>
+      )}
+    </li>
   );
 }
 
@@ -192,9 +370,12 @@ function UserMenu({ compacto, lateral }: { compacto?: boolean; lateral?: boolean
 function Chrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { current } = usePlayer();
-  const { data: saude } = useQuery({ queryKey: ["saude"], queryFn: api.saude, refetchInterval: 30_000 });
-  const pendentes = saude?.tabulacoes_pendentes ?? 0;
-  const { data: al } = useQuery({ queryKey: ["alertas"], queryFn: api.alertas, refetchInterval: 60_000 });
+  const { estado, usuario, veSistema } = useAuth();
+  const semLogin = estado ? !estado.auth_ativo : false;
+  const nav = NAV.filter((n) => !n.papeis || semLogin || (!!usuario && n.papeis.includes(usuario.papel)));
+  const navMobile = nav.filter((n) => !n.soDesktop);
+  // só administrador e leitura acessam saúde e alertas: para os demais, nem pergunta (evita 403 a cada intervalo)
+  const { data: al } = useQuery({ queryKey: ["alertas"], queryFn: api.alertas, refetchInterval: 60_000, enabled: veSistema });
   const abertos = al?.abertos.length ?? 0;
   const criticos = al?.abertos.some((a) => a.nivel === "critico") ?? false;
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
@@ -249,7 +430,7 @@ function Chrome({ children }: { children: ReactNode }) {
           )}
         </Link>
         <nav className="flex flex-col gap-0.5">
-          {NAV.map(({ href, label, icon: Icon }) => (
+          {nav.map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
@@ -280,17 +461,6 @@ function Chrome({ children }: { children: ReactNode }) {
                   {abertos}
                 </span>
               )}
-              {href === "/tabulacoes" && pendentes > 0 && (
-                <span
-                  className={cn(
-                    "grid h-5 min-w-5 place-items-center rounded-full bg-warn px-1.5 text-[10px] font-bold text-[#0b0b0b]",
-                    recolhido ? "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9px]" : "relative ml-auto",
-                  )}
-                  title={`${pendentes} tabulação(ões) para confirmar`}
-                >
-                  {pendentes}
-                </span>
-              )}
             </Link>
           ))}
         </nav>
@@ -309,7 +479,7 @@ function Chrome({ children }: { children: ReactNode }) {
             {!recolhido && "Recolher menu"}
           </button>
           <UserMenu compacto={recolhido} lateral={recolhido} />
-          <LiveBadge compacto={recolhido} />
+          {veSistema ? <LiveBadge compacto={recolhido} /> : <Notificacoes compacto={recolhido} lateral={recolhido} />}
           <ThemeToggle compact={recolhido} />
         </div>
       </aside>
@@ -321,7 +491,7 @@ function Chrome({ children }: { children: ReactNode }) {
           <Marca />
         </Link>
         <div className="flex items-center gap-1">
-          <LiveBadge />
+          {veSistema ? <LiveBadge /> : <Notificacoes compacto />}
           <ThemeToggle compact />
           <UserMenu compacto />
         </div>
@@ -345,8 +515,11 @@ function Chrome({ children }: { children: ReactNode }) {
       <PlayerBar />
 
       {/* Bottom nav (mobile/tablet) */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-line bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        {NAV.filter((n) => !n.soDesktop).map(({ href, short, icon: Icon }) => (
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 grid border-t border-line bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        style={{ gridTemplateColumns: `repeat(${navMobile.length}, minmax(0, 1fr))` }}
+      >
+        {navMobile.map(({ href, short, icon: Icon }) => (
           <Link
             key={href}
             href={href}
@@ -357,7 +530,6 @@ function Chrome({ children }: { children: ReactNode }) {
           >
             <span className="relative">
               <Icon className={cn("h-5 w-5", isActive(href) && "text-brand")} />
-              {href === "/tabulacoes" && pendentes > 0 && <span className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-warn" />}
               {href === "/alertas" && abertos > 0 && (
                 <span className={cn("absolute -right-1 -top-0.5 h-2 w-2 rounded-full", criticos ? "bg-critical" : "bg-warn")} />
               )}

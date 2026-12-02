@@ -8,6 +8,7 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///
 os.environ["ARGUS_TOKEN"] = ""
 os.environ["AUTH_ATIVO"] = "false"  # os testes de login (test_auth.py) ligam por conta própria
 os.environ["RECORDINGS_DIR"] = os.path.join(temp_dir, "gravacoes")
+os.environ["ARGUS_DOWNLOAD_DIR"] = os.path.join(temp_dir, "argus")  # a limpeza de áudio nunca toca o data/ real
 
 import pytest
 from fastapi.testclient import TestClient

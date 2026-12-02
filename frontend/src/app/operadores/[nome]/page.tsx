@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { notaTone } from "@/components/avaliacao/calculo";
+import { HistoricoOperador } from "@/components/eventos/historico-operador";
 import { Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { cn, fmtDateTime, fmtDay, fmtInt } from "@/lib/utils";
@@ -155,6 +156,8 @@ export default function OperadorPage() {
           )}
         </Card>
       </div>
+
+      <HistoricoOperador nome={nome} />
     </div>
   );
 }

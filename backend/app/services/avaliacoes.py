@@ -1,16 +1,16 @@
 """Avaliação humana da ligação (monitoria de qualidade): de onde vem o resultado da ligação.
 
 Ciclo de vida da ligação (Call.status):
-    pendente            -> chegou, aguardando o download da gravação
-    pendente_avaliacao  -> gravação disponível, na fila da monitora
+    pendente            -> sem gravação conhecida (ex.: ligação ainda em andamento no Argus)
+    pendente_avaliacao  -> na fila da monitora (a gravação é baixada do Argus quando ela abrir: services/audio.py)
     em_avaliacao        -> uma monitora está avaliando o script (rascunho com trava)
     avaliada            -> avaliação finalizada: categoria/subcategoria valem e entram na divergência
     nao_avaliavel       -> a monitora não conseguiu avaliar (áudio ruim, cortado...): sem resultado
-    erro                -> falha no download da gravação (pode baixar de novo)
+    erro                -> só em dados antigos (falha no download); a migração 002 devolveu essas para a fila
 """
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..models import (Avaliacao, AvaliacaoEvento, AvaliacaoItem, AvaliacaoMarca, Call, ContactIdentity, ScriptItem,
@@ -33,13 +33,24 @@ ORIGENS = ("tela", "importada", "migrada")
 def registrar_resultado(db: Session, call: Call, categoria: str | None, subcategoria: str | None = None,
                         pediu_nao_ligar: bool = False, nao_avaliavel: bool = False, motivo: str | None = None,
                         usuario: Usuario | None = None, monitora_nome: str | None = None,
-                        origem: str = "tela") -> Avaliacao:
-    """Registro rápido: cria (ou atualiza) a avaliação finalizada só com o resultado da ligação.
+                        origem: str = "tela", rapido: bool = False) -> Avaliacao:
+    """Registro do resultado da ligação sem passar pelo script.
 
+    `rapido` (a tela): só vale para ligação SEM conversa (muda, caixa postal) ou não avaliável, e sempre com motivo;
+    ligação com conversa exige a avaliação completa pelo script. Importações (`rapido=False`) não têm essa regra.
     Recalcula a divergência com a tabulação do operador e a regra "É o cliente".
     """
     t = agora()
     a = db.get(Avaliacao, call.avaliacao_id) if call.avaliacao_id else None
+    if rapido:
+        if not (motivo or "").strip():
+            raise Invalida("Informe o motivo do registro rápido.")
+        if not nao_avaliavel and categoria not in CATEGORIAS_SEM_CONVERSA:
+            raise Invalida("Ligação com conversa: faça a avaliação completa pelo script.")
+        if pediu_nao_ligar and not nao_avaliavel:
+            raise Invalida("Pedido de não ligar só existe em ligação com conversa: avalie pelo script.")
+        if a is not None and a.status == "finalizada" and a.script_versao_id:
+            raise Conflito("Esta ligação já foi avaliada pelo script. Reabra a avaliação para mudar o resultado.")
     if a is None:
         a = Avaliacao(call_id=call.id, iniciada_em=t)
         db.add(a)
@@ -52,7 +63,14 @@ def registrar_resultado(db: Session, call: Call, categoria: str | None, subcateg
     a.nao_avaliavel_motivo = ((motivo or "").strip()[:1000] or None) if nao_avaliavel else None
     a.finalizada_em = a.atualizado_em = t
     a.trava_usuario_id = a.trava_nome = a.trava_ate = None
+    if rapido:
+        a.desfecho = "sem_conversa"
+        if not nao_avaliavel:
+            a.observacao = (motivo or "").strip()[:1000]
     db.flush()
+    if rapido:
+        _evento(db, a, usuario, "registro_rapido", {"motivo": (motivo or "").strip()[:200], "categoria": categoria,
+                                                     "nao_avaliavel": bool(nao_avaliavel)})
     _aplicar_na_ligacao(db, call, a)
     return a
 
@@ -88,6 +106,9 @@ DESFECHOS = {"venda": "Houve venda", "recusa": "Houve recusa", "outro": "Convers
              "sem_conversa": "Sem conversa (muda, caixa postal, não é o cliente...)"}
 ESTADOS = ("acertou", "errou", "divergencia", "nao_se_aplica")
 TIPOS_MARCA = ("acertou", "errou", "divergencia", "nota")
+
+
+CATEGORIAS_SEM_CONVERSA = {"LIGACAO_MUDA", "CAIXA_POSTAL"}  # o registro rápido só vale para estas
 
 
 class Conflito(Exception):
@@ -137,19 +158,35 @@ def _pegar_trava(db: Session, a: Avaliacao, usuario: Usuario | None) -> None:
     db.refresh(a)
 
 
+def _versao_ativa(db: Session, modelo) -> ScriptVersao:
+    from . import script
+
+    v = script.ativo(db, modelo.id)
+    if v is None:
+        raise Conflito(f"O script “{modelo.nome}” ainda não tem versão publicada. Publique uma versão antes de avaliar.")
+    return v
+
+
+def versao_para(db: Session, call: Call) -> ScriptVersao:
+    """Versão ativa do script que vale para a ligação (regra de campanha/grupo/tipo de discagem ou o padrão)."""
+    from . import script
+
+    return _versao_ativa(db, script.resolver_modelo(db, call))
+
+
 def iniciar(db: Session, call: Call, usuario: Usuario | None) -> Avaliacao:
     """Abre (ou retoma) o rascunho da avaliação do script desta ligação e pega a trava."""
     from . import script
 
-    if call.status in (PENDENTE, ERRO) and not call.caminho_audio:
-        raise Conflito("A gravação desta ligação ainda não foi baixada.")
+    from . import audio
+
+    if call.status in (PENDENTE, ERRO) and not audio.tem_gravacao(call):
+        raise Conflito("Esta ligação não tem gravação para avaliar.")
     a = db.get(Avaliacao, call.avaliacao_id) if call.avaliacao_id else None
     if a is not None and a.status != "rascunho":
         raise Conflito("Esta ligação já foi avaliada. Para alterar, reabra a avaliação.")
     if a is None:
-        v = script.ativo(db)
-        if v is None:
-            raise Conflito("Nenhum script ativo. Publique um script antes de avaliar.")
+        v = versao_para(db, call)
         uid, nome = _quem(usuario)
         a = Avaliacao(call_id=call.id, status="rascunho", origem="tela", script_versao_id=v.id,
                       monitora_id=uid, monitora_nome=nome, iniciada_em=agora())
@@ -165,10 +202,7 @@ def iniciar(db: Session, call: Call, usuario: Usuario | None) -> Avaliacao:
         db.refresh(call)
         _evento(db, a, usuario, "iniciada")
     elif a.script_versao_id is None:
-        v = script.ativo(db)
-        if v is None:
-            raise Conflito("Nenhum script ativo. Publique um script antes de avaliar.")
-        a.script_versao_id = v.id
+        a.script_versao_id = versao_para(db, call).id
     _pegar_trava(db, a, usuario)
     uid, nome = _quem(usuario)
     a.monitora_id, a.monitora_nome = uid, nome
@@ -232,14 +266,15 @@ def secao_aplica(aplicabilidade: str, desfecho: str | None) -> bool:
         return desfecho == "venda"
     if aplicabilidade == "recusa":
         return desfecho == "recusa"
-    return True
+    return True  # sempre e se_ocorrer (esta decide item a item, em `calcular`)
 
 
 def calcular(db: Session, a: Avaliacao) -> dict:
     """Nota = Σ peso × valor ÷ Σ pesos dos itens aplicáveis (acertou 1, divergência = valor da versão, errou 0).
 
-    "Não se aplica" e seções fora do caso (venda/recusa) saem da conta. Item crítico errado = falha crítica
-    (só sinaliza; não zera a nota).
+    "Não se aplica" e seções fora do caso (venda/recusa) saem da conta. Em seção `se_ocorrer` (objeções), item sem
+    marcação = a objeção não ocorreu: não fica pendente nem entra na nota; item marcado entra normalmente.
+    Item crítico errado = falha crítica (só sinaliza; não zera a nota).
     """
     v = db.get(ScriptVersao, a.script_versao_id) if a.script_versao_id else None
     itens = _itens_da_versao(db, a.script_versao_id)
@@ -254,7 +289,8 @@ def calcular(db: Session, a: Avaliacao) -> dict:
         m = marc.get(iid)
         estado = m.estado if m else None
         if estado is None:
-            pendentes.append(iid)
+            if sec.aplicabilidade != "se_ocorrer":
+                pendentes.append(iid)
             continue
         contagem[estado] = contagem.get(estado, 0) + 1
         if estado in ("errou", "divergencia") and not (m.comentario or "").strip():
@@ -331,12 +367,49 @@ def reabrir(db: Session, a: Avaliacao, usuario: Usuario | None, motivo: str) -> 
         db.delete(ci)
     a.status, a.finalizada_em = "rascunho", None
     a.trava_usuario_id = a.trava_nome = a.trava_ate = None
-    if a.script_versao_id is None and (v := script.ativo(db)):
-        a.script_versao_id = v.id  # registro rápido reaberto: agora dá para avaliar o script
+    if a.script_versao_id is None:  # registro rápido reaberto: agora dá para avaliar o script
+        if a.desfecho == "sem_conversa":  # o "sem conversa" vinha do atalho; a monitora decide de novo
+            a.desfecho = None
+        if v := script.ativo(db, script.resolver_modelo(db, db.get(Call, a.call_id)).id):
+            a.script_versao_id = v.id
     _evento(db, a, usuario, "reaberta", {"motivo": motivo.strip()[:1000], "antes": antes})
     db.flush()
     _pegar_trava(db, a, usuario)
     _aplicar_na_ligacao(db, db.get(Call, a.call_id), a)
+    return a
+
+
+def tem_marcacoes(db: Session, a: Avaliacao) -> bool:
+    """Algum item do script já foi marcado/comentado, ou há marca no áudio presa a um item."""
+    itens = db.scalar(select(func.count(AvaliacaoItem.id)).where(
+        AvaliacaoItem.avaliacao_id == a.id,
+        or_(AvaliacaoItem.estado.is_not(None), AvaliacaoItem.comentario.is_not(None)))) or 0
+    marcas = db.scalar(select(func.count(AvaliacaoMarca.id)).where(
+        AvaliacaoMarca.avaliacao_id == a.id, AvaliacaoMarca.item_id.is_not(None))) or 0
+    return bool(itens or marcas)
+
+
+def trocar_script(db: Session, a: Avaliacao, usuario: Usuario | None, modelo_id: int) -> Avaliacao:
+    """Troca o modelo de script de um rascunho ainda sem itens marcados (usa a versão ativa do modelo novo).
+
+    Avaliação finalizada (ou não avaliável) nunca muda de script.
+    """
+    from ..models import ScriptModelo
+
+    _exigir_rascunho_meu(a, usuario)
+    m = db.get(ScriptModelo, modelo_id)
+    if m is None or not m.ativo:
+        raise Conflito("Script não encontrado ou inativo.")
+    if tem_marcacoes(db, a):
+        raise Conflito("Já há itens marcados nesta avaliação: não dá para trocar o script.")
+    v = _versao_ativa(db, m)
+    anterior = a.script_versao_id
+    if anterior == v.id:
+        return a
+    db.query(AvaliacaoItem).filter(AvaliacaoItem.avaliacao_id == a.id).delete(synchronize_session=False)
+    a.script_versao_id, a.atualizado_em = v.id, agora()
+    _evento(db, a, usuario, "script_trocado", {"de": anterior, "para": v.id, "modelo": m.nome})
+    db.flush()
     return a
 
 
@@ -368,6 +441,7 @@ def serializar_completa(db: Session, a: Avaliacao, usuario: Usuario | None) -> d
         "eventos": [{"em": e.em.isoformat(), "usuario": e.usuario_nome, "acao": e.acao, "detalhe": e.detalhe}
                     for e in eventos],
         "calculo": calcular(db, a) if v else None,
+        "pode_trocar_script": a.status == "rascunho" and not tem_marcacoes(db, a),
         "trava": {"nome": a.trava_nome, "ate": a.trava_ate.isoformat() if a.trava_ate else None,
                   "ativa": trava_ativa(a), "minha": trava_ativa(a) and e_minha(a, usuario)},
         "desfechos": DESFECHOS,

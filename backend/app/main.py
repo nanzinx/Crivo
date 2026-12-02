@@ -6,7 +6,8 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import worker
-from .api import auth, avaliacoes, calls, monitoramento, operadores, ponto, saude, supervisao, sync, tabulacoes, webhooks
+from .api import (auth, avaliacoes, calls, configuracao, desempenho, eventos, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
+                  webhooks)
 from .config import settings
 from .database import init_db
 from .services import argus_client, sincronizador
@@ -69,6 +70,20 @@ async def _pasta_discadora():
         await asyncio.sleep(max(1, settings.discadora_csv_minutos) * 60)
 
 
+async def _limpar_audio():
+    """Apaga as gravações baixadas do Argus sem acesso há AUDIO_RETENCAO_HORAS (voltam a ser baixadas ao ouvir)."""
+    from .services import audio, status
+
+    await asyncio.sleep(60)  # deixa o servidor subir antes da primeira limpeza
+    while True:
+        try:
+            await asyncio.to_thread(audio.limpar)
+        except Exception as e:  # pragma: no cover
+            log.exception("limpeza de áudio")
+            status.registrar(status.LIMPEZA_AUDIO, False, f"{type(e).__name__}: {e}")
+        await asyncio.sleep(max(1, settings.audio_limpeza_minutos) * 60)
+
+
 def _ciclo_monitoramento() -> None:
     """Avalia os alertas e, na hora certa, gera e envia o relatório do dia."""
     from .database import SessionLocal
@@ -80,6 +95,25 @@ def _ciclo_monitoramento() -> None:
         t = agora()
         if relatorio.deve_gerar(t, relatorio.ultimo_gerado(db)):
             relatorio.enviar(db, relatorio.gerar(db, t.date()))
+    _gerar_apontamentos()
+
+
+def _gerar_apontamentos() -> None:
+    """Apontamentos automáticos: hoje (só ponto e avaliação, o dia está aberto) e ontem (tudo). Cada dia em sessão própria."""
+    from datetime import timedelta
+
+    from .database import SessionLocal
+    from .models import agora
+    from .services import eventos
+
+    hoje = agora().date()
+    for dia, parcial in ((hoje, True), (hoje - timedelta(days=1), False)):
+        try:
+            with SessionLocal() as db:
+                eventos.gerar_automaticos(db, dia, parcial=parcial)
+                db.commit()
+        except Exception:  # pragma: no cover - um dia com problema não pode travar o monitoramento
+            log.exception("apontamentos automáticos de %s", dia)
 
 
 async def _monitorar():
@@ -99,9 +133,11 @@ async def lifespan(app: FastAPI):
     monitor = asyncio.create_task(_monitorar())
     operacao = asyncio.create_task(_operacao_argus()) if settings.argus_token and settings.argus_ponto_automatico else None
     pasta = asyncio.create_task(_pasta_discadora())
+    limpeza = asyncio.create_task(_limpar_audio())
     yield
     monitor.cancel()
     pasta.cancel()
+    limpeza.cancel()
     if operacao:
         operacao.cancel()
     if task:
@@ -112,17 +148,22 @@ app = FastAPI(title="BenCrivo", description="BenCrivo (BenConsig): monitoria de 
               version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["*"], allow_headers=["*"])
 protegido = [Depends(auth.exigir_login)]  # o webhook do Argus usa segredo próprio; /health fica aberto
+so_sistema = [*protegido, Depends(auth.exigir_sistema)]  # alertas, relatórios e saúde: admin e leitura
 app.include_router(auth.router)
 app.include_router(calls.router, dependencies=protegido)
 app.include_router(webhooks.router)
 app.include_router(sync.router, dependencies=protegido)
-app.include_router(saude.router, dependencies=protegido)
+app.include_router(saude.router, dependencies=so_sistema)
 app.include_router(tabulacoes.router, dependencies=protegido)
-app.include_router(monitoramento.router, dependencies=protegido)
+app.include_router(monitoramento.router, dependencies=so_sistema)
+app.include_router(notificacoes.router, dependencies=protegido)
 app.include_router(avaliacoes.router, dependencies=protegido)
 app.include_router(supervisao.router, dependencies=protegido)
 app.include_router(ponto.router, dependencies=protegido)
 app.include_router(operadores.router, dependencies=protegido)
+app.include_router(configuracao.router, dependencies=protegido)
+app.include_router(eventos.router, dependencies=protegido)
+app.include_router(desempenho.router, dependencies=protegido)
 
 
 @app.get("/health")

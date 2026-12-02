@@ -2,12 +2,16 @@
 from datetime import datetime
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.config import settings
 from app.database import SessionLocal
+from app.main import app
 from app.models import Call, Tabulacao
 from app.services import avaliacoes, pipeline, tabulacoes
 from app.taxonomy import TAXONOMIA_VERSAO, valid
+from helpers import criar, login
 
 
 # --------------------------------------------------------------------------- sugestão inicial
@@ -302,9 +306,7 @@ def test_resumo_filtros_e_saude_conhecem_gravidade_e_nao_ligar(client):
     prim = client.get("/api/v1/calls", params={"divergencia": "true", "ordenar": "gravidade", "page_size": 5}).json()["items"]
     assert prim[0]["divergencia_gravidade"] == "alta"
 
-    saude = client.get("/api/v1/saude").json()
-    assert saude["tabulacoes_pendentes"] >= 1
-    assert any("tabula" in a["titulo"].lower() for a in saude["alertas"])
+    assert client.get("/api/v1/saude").status_code == 200
 
 
 def test_ligacao_informa_se_o_significado_da_tabulacao_foi_confirmado(client):
@@ -316,3 +318,81 @@ def test_ligacao_informa_se_o_significado_da_tabulacao_foi_confirmado(client):
     assert client.get(f"/api/v1/calls/{cid}").json()["tabulacao_confirmada"] is False
     client.put(f"/api/v1/tabulacoes/{tid}", json={"tipo": "ignorar"})
     assert client.get(f"/api/v1/calls/{cid}").json()["tabulacao_confirmada"] is True
+
+
+# --------------------------------------------------------------------------- L4: configuração só do admin
+def test_sugestao_conta_na_divergencia_sem_confirmacao(client):
+    """A sugestão automática vale como regra mesmo sem confirmação: ninguém precisa revisar para a divergência funcionar."""
+    with SessionLocal() as db:
+        cs = _calls(db, "CLIENTE NÃO TEM INTERESSE (L4)", "EM_NEGOCIACAO", "SEM_INTERESSE", base=670000)
+        for c in cs:
+            pipeline.atualizar_divergencia(db, c)
+        db.commit()
+        ids = [c.id for c in cs]
+        assert db.get(Tabulacao, cs[0].tabulacao_id).confirmada is False
+    divergente, coerente = (client.get(f"/api/v1/calls/{i}").json() for i in ids)
+    assert divergente["divergencia_tabulacao"] is True and divergente["tabulacao_confirmada"] is False
+    assert coerente["divergencia_tabulacao"] is False
+
+
+def test_saude_nao_alerta_tabulacao_sem_revisao(client):
+    with SessionLocal() as db:
+        c = _calls(db, "TAB SEM REVISAO L4", "SEM_INTERESSE", base=671000)[0]
+        pipeline.atualizar_divergencia(db, c)
+        db.commit()
+    saude = client.get("/api/v1/saude").json()
+    assert "tabulacoes_pendentes" not in saude
+    assert not any("tabula" in a["titulo"].lower() for a in saude["alertas"])
+
+
+def test_editar_tabulacao_so_admin(monkeypatch):
+    with SessionLocal() as db:
+        tid = tabulacoes.obter_ou_criar(db, "TAB SO ADMIN L4").id
+        db.commit()
+    monkeypatch.setattr(settings, "auth_ativo", True)
+    regra = {"tipo": "ignorar"}
+    planilha = {"arquivo": ("m.csv", "tabulacao;tipo\nTAB SO ADMIN L4;ignorar\n", "text/csv")}
+    with TestClient(app) as c:
+        for papel in ("supervisor", "monitora", "leitura"):
+            criar(f"tab.{papel}@x.com", papel)
+            c.cookies.clear()
+            assert login(c, f"tab.{papel}@x.com").status_code == 200
+            assert c.get("/api/v1/tabulacoes").status_code == 200
+            assert c.put(f"/api/v1/tabulacoes/{tid}", json=regra).status_code == 403, papel
+            assert c.post("/api/v1/tabulacoes/importar", files=planilha).status_code == 403, papel
+            assert c.post("/api/v1/tabulacoes/reaplicar-sugestoes").status_code == 403, papel
+        criar("tab.admin@x.com", "admin")
+        c.cookies.clear()
+        assert login(c, "tab.admin@x.com").status_code == 200
+        assert c.put(f"/api/v1/tabulacoes/{tid}", json=regra).status_code == 200
+        assert c.post("/api/v1/tabulacoes/importar", files=planilha).status_code == 200
+        assert c.post("/api/v1/tabulacoes/reaplicar-sugestoes").status_code == 200
+
+
+def test_reaplicar_sugestoes_preserva_revisadas(client):
+    with SessionLocal() as db:
+        # duas tabulações com sugestão defasada (texto "sem interesse" guardado como ignorar) e uma delas revisada
+        auto = tabulacoes.obter_ou_criar(db, "CLIENTE SEM INTERESSE REAPLICAR")
+        revisada = tabulacoes.obter_ou_criar(db, "CLIENTE SEM INTERESSE REVISADA")
+        intacta = tabulacoes.obter_ou_criar(db, "NEGOCIAÇÃO REAPLICAR")
+        for row in (auto, revisada):
+            row.tipo, row.categorias = "ignorar", []
+        revisada.confirmada = True
+        db.commit()
+        ids = auto.id, revisada.id, intacta.id
+        cs = _calls(db, "CLIENTE SEM INTERESSE REAPLICAR", "EM_NEGOCIACAO", base=672000)
+        pipeline.atualizar_divergencia(db, cs[0])
+        db.commit()
+        assert cs[0].divergencia_tabulacao is False, "ignorar nunca diverge"
+        cid = cs[0].id
+    r = client.post("/api/v1/tabulacoes/reaplicar-sugestoes")
+    assert r.status_code == 200
+    out = r.json()
+    assert out["alteradas"] >= 1 and out["recalculadas"] == 1 and out["mudaram"] == 1
+    with SessionLocal() as db:
+        auto, revisada, intacta = (db.get(Tabulacao, i) for i in ids)
+        assert (auto.tipo, auto.categorias) == ("resultado", ["SEM_INTERESSE"]) and auto.confirmada is False
+        assert (revisada.tipo, revisada.categorias) == ("ignorar", []) and revisada.confirmada is True
+        assert intacta.categorias == ["EM_NEGOCIACAO"]
+    assert client.get(f"/api/v1/calls/{cid}").json()["divergencia_tabulacao"] is True
+    assert client.post("/api/v1/tabulacoes/reaplicar-sugestoes").json()["alteradas"] == 0, "idempotente"

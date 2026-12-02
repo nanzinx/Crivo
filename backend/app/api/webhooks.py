@@ -4,11 +4,10 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import worker
 from ..config import settings
 from ..database import get_db
 from ..models import Call
-from ..services import argus_operacao, ponto, pipeline, status
+from ..services import argus_operacao, audio, avaliacoes, ponto, pipeline, status
 
 router = APIRouter(prefix="/api/v1/webhooks", tags=["webhooks"])
 
@@ -68,8 +67,13 @@ def achar_desligamento(p: dict) -> tuple[str | None, str | None]:
     return None, None
 
 
-def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | None:
-    """Aceita payload de webhook (tipos 1/2) ou item de /report/ligacoesdetalhadas / listargravacoes."""
+def upsert_from_argus(db: Session, p: dict, origem: str = "argus", encerrada: bool = True) -> Call | None:
+    """Aceita payload de webhook (tipos 1/2) ou item de /report/ligacoesdetalhadas / listargravacoes.
+
+    Não baixa a gravação: ela é buscada no Argus sob demanda (services/audio.py). Ligação `encerrada` (webhook de
+    tabulação, relatório de ligações) com gravação no Argus vai direto para a fila da monitora; a que ainda está em
+    andamento (webhook tipo 1) fica `pendente`.
+    """
     norm = {_norm(k): v for k, v in p.items()}
     g = lambda *ks: next((norm[_norm(k)] for k in ks if norm.get(_norm(k)) not in (None, "")), None)  # noqa: E731
     id_lig = g("idLigacao")
@@ -112,6 +116,10 @@ def upsert_from_argus(db: Session, p: dict, origem: str = "argus") -> Call | Non
     dur = g("tempoLigacao", "tempoSegundos")
     if dur is not None:
         call.duracao_segundos = float(dur)
+    if audio.baixavel(call) and not call.caminho_audio and call.audio_status is None:
+        call.audio_status = audio.NAO_BAIXADO
+    if encerrada and call.status in (avaliacoes.PENDENTE, avaliacoes.ERRO) and audio.tem_gravacao(call):
+        call.status = avaliacoes.PENDENTE_AVALIACAO  # a monitora já pode pegar: o áudio vem quando ela abrir
     db.flush()
     if call.tabulacao_operador or call.id_tabulacao_argus:
         pipeline.atualizar_divergencia(db, call)  # registra a tabulação no catálogo
@@ -129,10 +137,8 @@ async def argus_webhook(request: Request, db: Session = Depends(get_db),
     tipo = int(p.get("idTipoWebhook", 0) or 0)
     if tipo not in (1, 2):
         return {"ok": True, "ignorado": f"idTipoWebhook={tipo}"}
-    call = upsert_from_argus(db, p)
+    # tipo 2 (tabulação) = ligação encerrada: vai para a fila da monitora, sem baixar a gravação agora
+    call = upsert_from_argus(db, p, encerrada=tipo == 2)
     if call is None:
         return {"ok": True, "ignorado": "sem idLigacao (tabulação sem ligação)"}
-    queued = False
-    if tipo == 2:  # tabulação = ligação encerrada, gravação disponível: baixa e vai para a monitora
-        queued = worker.enqueue(call.id)
-    return {"ok": True, "id": call.id, "enfileirado": queued}
+    return {"ok": True, "id": call.id, "status": call.status}

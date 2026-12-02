@@ -70,6 +70,8 @@ class Destaque:
     cor_texto: str = VERMELHO
     negrito: bool = True
     coluna: str | None = None  # só esta coluna (ex.: "N"); sem ela, a linha inteira
+    de: int | None = None  # só desta linha da planilha (1-based; a fórmula é escrita para ela)...
+    ate: int | None = None  # ...até esta (com `coluna`: regras por faixa de linhas, ex.: meta diferente por equipe)
 
 
 @dataclass
@@ -225,7 +227,8 @@ class Pasta:
         if linhas:
             dados = f"A2:{get_column_letter(n)}{ultima}"
             for d in destaques:  # destaques primeiro: têm prioridade sobre as listras
-                alvo = f"{d.coluna}2:{d.coluna}{ultima}" if d.coluna else dados
+                alvo = (f"{d.coluna}{d.de}:{d.coluna}{d.ate or ultima}" if d.coluna and d.de
+                        else f"{d.coluna}2:{d.coluna}{ultima}" if d.coluna else dados)
                 ws.conditional_formatting.add(alvo, FormulaRule(
                     formula=[d.formula], fill=_fill(d.cor_fundo), font=Font(color=d.cor_texto, bold=d.negrito),
                     stopIfTrue=True))

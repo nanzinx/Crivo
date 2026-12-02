@@ -21,12 +21,12 @@ import logging
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, false, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Alerta, Avaliacao, Call, PontoImportacao, PontoJornada, agora
-from . import avaliacoes, notificacoes, ponto
+from . import avaliacoes, metas, notificacoes, ponto
 
 log = logging.getLogger("alertas")
 
@@ -74,11 +74,12 @@ def _condicoes(db: Session, t: datetime) -> list[dict]:
         if n < settings.alerta_operador_min_ligacoes:
             continue
         critico = altas >= settings.alerta_operador_altas
-        if taxa < settings.alerta_operador_taxa and not critico:
+        grupo = _equipe(db, nome)
+        if taxa < metas.valor(db, "divergencia_max_pct", grupo) and not critico:  # meta da equipe > global > .env
             continue
         out.append({
             "chave": f"operador:{nome}", "tipo": "operador", "nivel": "critico" if critico else "atencao",
-            "grupo": _equipe(db, nome),
+            "grupo": grupo,
             "titulo": f"Divergência alta: {nome}", "valor": round(taxa, 1),
             "mensagem": (f"{nome}: {div} de {n} ligações avaliadas divergentes ({taxa:.0f}%), {altas} de gravidade "
                          f"alta, {_janela(settings.alerta_operador_horas)}."),
@@ -162,13 +163,17 @@ def _monitoria(db: Session, t: datetime) -> list[dict]:
                Call.data_ligacao <= t)
         .group_by(Call.operador_nome)).all()
     for nome, n, media in rows:
-        if n < settings.alerta_nota_min_avaliacoes or media is None or media >= settings.alerta_nota_minima:
+        if n < settings.alerta_nota_min_avaliacoes or media is None:
+            continue
+        grupo = _equipe(db, nome)
+        minima = metas.valor(db, "nota_minima", grupo)  # meta da equipe > global > .env
+        if media >= minima:
             continue
         out.append({
             "chave": f"aderencia:{nome}", "tipo": "aderencia", "nivel": "critico" if media < 50 else "atencao",
-            "grupo": _equipe(db, nome), "titulo": f"Nota baixa no script: {nome}", "valor": round(media, 1),
+            "grupo": grupo, "titulo": f"Nota baixa no script: {nome}", "valor": round(media, 1),
             "mensagem": (f"{nome}: nota média {media:.0f} em {n} avaliações da monitoria nos últimos "
-                         f"{settings.alerta_nota_dias} dias (mínimo esperado: {settings.alerta_nota_minima:.0f})."),
+                         f"{settings.alerta_nota_dias} dias (mínimo esperado: {minima:.0f})."),
             "link": _link("/supervisao", operador=nome),
         })
     # falha crítica (item crítico errado) avaliada nas últimas 24h
@@ -291,3 +296,18 @@ def serializar(a: Alerta) -> dict:
             "link": a.link, "valor": a.valor, "grupo": a.grupo, "aberto_em": iso(a.aberto_em), "atualizado_em": iso(a.atualizado_em),
             "resolvido_em": iso(a.resolvido_em), "notificado_em": iso(a.notificado_em),
             "reconhecido_por": a.reconhecido_por, "reconhecido_em": iso(a.reconhecido_em)}
+
+
+def filtro_visivel(grupos: list[str] | None):
+    """Condição SQL: alertas das equipes indicadas e os gerais (sem equipe: tronco, LGPD, sistema). None = todos."""
+    if grupos is None:
+        return true()
+    return or_(Alerta.grupo.is_(None), Alerta.grupo.in_(grupos) if grupos else false())
+
+
+def visiveis(db: Session, grupos: list[str] | None, *, incluir_sistema: bool = True) -> list[Alerta]:
+    """Alertas abertos no escopo (ver filtro_visivel), críticos primeiro e mais recentes antes."""
+    q = select(Alerta).where(Alerta.resolvido_em.is_(None), filtro_visivel(grupos))
+    if not incluir_sistema:
+        q = q.where(Alerta.tipo != "sistema")
+    return list(db.scalars(q.order_by(Alerta.nivel, Alerta.aberto_em.desc())))

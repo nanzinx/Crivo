@@ -3,6 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { useAuth } from "@/components/auth-context";
 import type { HourRow, Summary } from "@/lib/api";
 import { CATEGORIAS, catColor, catLabel, cn, fmtInt, fmtPct } from "@/lib/utils";
 
@@ -97,6 +98,7 @@ function Row({ children }: { children: React.ReactNode }) {
 
 // ---------------------------------------------------------------- Matriz: tabulação do operador × resultado da monitoria
 export function ContrastMatrix({ data, onPick }: { data: Summary["matriz_contraste"]; onPick?: (tab: string) => void }) {
+  const { admin } = useAuth();
   // "Pendente" (ainda não avaliada pela monitoria) não entra na comparação; aparece só no total da linha
   const cats: string[] = CATEGORIAS.filter((c) => data.some((r) => r.categorias[c]));
   // Mesma regra do backend (modelo de tabulação). Indeterminado nunca acusa o operador.
@@ -170,12 +172,12 @@ export function ContrastMatrix({ data, onPick }: { data: Summary["matriz_contras
         <AlertTriangle className="h-3.5 w-3.5 text-critical" />
         Contorno vermelho = a monitoria discorda do que o operador tabulou (só ligações já avaliadas entram aqui). Intensidade = participação na linha.
       </p>
-      {data.some((r) => !r.confirmada) && (
+      {admin && data.some((r) => !r.confirmada) && (
         <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
           <span className="h-1.5 w-1.5 rounded-full bg-warn" />
-          Tabulação com significado apenas sugerido.{" "}
-          <Link href="/tabulacoes" className="font-medium text-brand-ink hover:underline">
-            Confirmar em Modelo de tabulação
+          Há tabulações com o significado sugerido pelo sistema.{" "}
+          <Link href="/configuracao?aba=tabulacoes" className="font-medium text-brand-ink hover:underline">
+            Ajustar em Configuração
           </Link>
         </p>
       )}

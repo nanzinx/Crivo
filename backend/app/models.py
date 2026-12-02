@@ -37,9 +37,17 @@ class Call(Base):
     direcionado: Mapped[int | None] = mapped_column(Integer, default=0)
     pre_atendimento: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Ciclo de vida: pendente (aguardando o áudio) -> pendente_avaliacao -> em_avaliacao -> avaliada | nao_avaliavel;
-    # erro = falha no download da gravação. Ver services/avaliacoes.py.
+    # Ciclo de vida: pendente (sem gravação conhecida) -> pendente_avaliacao -> em_avaliacao -> avaliada | nao_avaliavel.
+    # `erro` só existe em dados antigos. Ver services/avaliacoes.py.
     status: Mapped[str] = mapped_column(String(20), default="pendente", index=True)
+    # Gravação sob demanda (services/audio.py): nao_baixado | baixando | disponivel | falhou | indisponivel | expirado
+    audio_status: Mapped[str | None] = mapped_column(String(20), index=True)
+    audio_baixado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    audio_ultimo_acesso_em: Mapped[datetime | None] = mapped_column(DateTime, index=True)  # conta a retenção
+    audio_baixando_ate: Mapped[datetime | None] = mapped_column(DateTime)  # trava do download; expira sozinha
+    audio_erro: Mapped[str | None] = mapped_column(Text)
+    audio_erro_em: Mapped[datetime | None] = mapped_column(DateTime)
+    audio_expirado_em: Mapped[datetime | None] = mapped_column(DateTime)
     # Resultado da ligação: cópia do que a monitora registrou na avaliação finalizada (avaliacao_id)
     categoria: Mapped[str | None] = mapped_column(String(40), index=True)
     subcategoria: Mapped[str | None] = mapped_column(String(60), index=True)
@@ -69,6 +77,28 @@ class Call(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
 
     __table_args__ = (Index("ix_calls_data_cat", "data_ligacao", "categoria"),)
+
+
+class AudioDownload(Base):
+    """Cada download de gravação do Argus: quem pediu e por quê (LGPD) e quanto demorou (Saúde).
+
+    resultado: disponivel | falhou | indisponivel. motivo: ouvir | avaliar | analisar | zip | reprocessar | tentar_de_novo.
+    """
+
+    __tablename__ = "audio_downloads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    call_id: Mapped[int] = mapped_column(ForeignKey("calls.id"), index=True)
+    iniciado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    concluido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    segundos: Mapped[float | None] = mapped_column(Float)
+    bytes: Mapped[int | None] = mapped_column(Integer)
+    ok: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    resultado: Mapped[str | None] = mapped_column(String(20))
+    motivo: Mapped[str | None] = mapped_column(String(20))
+    usuario_id: Mapped[int | None] = mapped_column(Integer)
+    usuario_nome: Mapped[str | None] = mapped_column(String(80))
+    erro: Mapped[str | None] = mapped_column(Text)
 
 
 class ContactIdentity(Base):
@@ -134,8 +164,39 @@ class Avaliacao(Base):
     trava_ate: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class ScriptModelo(Base):
+    """Script por campanha/grupo (ex.: "Script de vendas", "URA"). Cada modelo tem suas próprias versões.
+
+    O modelo `padrao` é usado quando nenhuma regra (ScriptRegra) casa com a ligação.
+    """
+
+    __tablename__ = "script_modelos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    nome: Mapped[str] = mapped_column(String(120))
+    descricao: Mapped[str | None] = mapped_column(Text)
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class ScriptRegra(Base):
+    """Qual modelo de script vale para a ligação: campanha > grupo > tipo de discagem > padrão.
+
+    campo: campanha (Call.id_campanha) | grupo (Call.grupo_origem) | tipo_discagem (Call.tipo_discagem).
+    """
+
+    __tablename__ = "script_regras"
+    __table_args__ = (UniqueConstraint("campo", "valor", name="uq_script_regra_campo_valor"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    modelo_id: Mapped[int] = mapped_column(ForeignKey("script_modelos.id"), index=True)
+    campo: Mapped[str] = mapped_column(String(20))
+    valor: Mapped[str] = mapped_column(String(128))
+    prioridade: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ScriptVersao(Base):
-    """Versão do script de vendas. Só uma fica ativa; a avaliação guarda a versão com que foi feita.
+    """Versão de um modelo de script. Só uma por modelo fica ativa; a avaliação guarda a versão com que foi feita.
 
     status: rascunho (editável) | ativa | arquivada. Versão já usada em avaliação não muda mais.
     """
@@ -143,6 +204,7 @@ class ScriptVersao(Base):
     __tablename__ = "script_versoes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    modelo_id: Mapped[int | None] = mapped_column(ForeignKey("script_modelos.id"), index=True)
     nome: Mapped[str] = mapped_column(String(120))
     numero: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="rascunho", index=True)
@@ -150,10 +212,17 @@ class ScriptVersao(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     criado_por: Mapped[str | None] = mapped_column(String(80))
     publicada_em: Mapped[datetime | None] = mapped_column(DateTime)
+    # importação por PDF (L10): o PDF em si não é guardado, só o nome, o hash e o texto extraído para conferência
+    origem: Mapped[str | None] = mapped_column(String(10), default="manual")  # manual | pdf (vazio = manual)
+    arquivo_nome: Mapped[str | None] = mapped_column(String(255))
+    arquivo_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    texto_origem: Mapped[str | None] = mapped_column(Text)
+    avisos_importacao: Mapped[str | None] = mapped_column(Text)  # JSON: lista de avisos da importação
 
 
 class ScriptSecao(Base):
-    """Bloco do script. aplicabilidade: sempre | venda (só se houve venda) | recusa (só se houve recusa)."""
+    """Bloco do script. aplicabilidade: sempre | venda (só se houve venda) | recusa (só se houve recusa) | se_ocorrer
+    (objeção: item sem marcação = não ocorreu, fora da nota)."""
 
     __tablename__ = "script_secoes"
 
@@ -227,6 +296,23 @@ class Parametro(Base):
     chave: Mapped[str] = mapped_column(String(60), primary_key=True)
     valor: Mapped[str] = mapped_column(String(200))
     atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Meta(Base):
+    """Meta/limite configurável pelo administrador. `grupo` vazio = meta global; preenchido = meta da equipe.
+
+    O grupo vazio é "" (e não NULL) para a unicidade (chave, grupo) valer também no PostgreSQL.
+    """
+
+    __tablename__ = "metas"
+    __table_args__ = (UniqueConstraint("chave", "grupo", name="uq_meta_chave_grupo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40))
+    grupo: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    valor: Mapped[float] = mapped_column(Float)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime, default=agora)
+    atualizado_por: Mapped[str | None] = mapped_column(String(120))
 
 
 class SchemaMigracao(Base):
@@ -334,6 +420,39 @@ class SupervisorGrupo(Base):
     grupo: Mapped[str] = mapped_column(String(128))
 
 
+class Equipe(Base):
+    """Equipe criada pelo admin: reúne grupos do Argus e supervisores (L5). Supervisor da equipe vê os grupos dela."""
+
+    __tablename__ = "equipes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(128), unique=True)
+    descricao: Mapped[str | None] = mapped_column(String(500))
+    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class EquipeGrupo(Base):
+    """Grupo do Argus (`calls.grupo_origem`) que pertence a uma equipe. Um grupo fica em no máximo uma equipe."""
+
+    __tablename__ = "equipe_grupos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
+    grupo: Mapped[str] = mapped_column(String(128), unique=True)
+
+
+class SupervisorEquipe(Base):
+    """Equipes que cada supervisor acompanha (além dos grupos soltos de `SupervisorGrupo`)."""
+
+    __tablename__ = "supervisor_equipes"
+    __table_args__ = (UniqueConstraint("usuario_id", "equipe_id", name="uq_supervisor_equipe"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
+    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
+
+
 class AvaliacaoCiencia(Base):
     """O supervisor tomou ciência da avaliação e registrou a devolutiva dada ao operador (P3: o feedback
     chega ao operador pelo supervisor)."""
@@ -428,3 +547,49 @@ class Operador(Base):
     supervisor_argus: Mapped[str | None] = mapped_column(String(160))
     ativo: Mapped[bool | None] = mapped_column(Boolean)
     origem: Mapped[str | None] = mapped_column(String(20))  # argus | ponto
+
+
+class EventoTipo(Base):
+    """Tipo de apontamento (evento) na linha do tempo do operador: manuais (elogio, advertência...) e automáticos."""
+
+    __tablename__ = "evento_tipos"
+
+    codigo: Mapped[str] = mapped_column(String(40), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(80))
+    origem: Mapped[str] = mapped_column(String(10), default="manual")  # manual | automatico
+    gravidade_padrao: Mapped[str] = mapped_column(String(10), default="info")  # info | atencao | critico
+    ativo: Mapped[bool] = mapped_column(Boolean, default=True)
+    sistema: Mapped[bool] = mapped_column(Boolean, default=False)  # tipos de fábrica: dá para renomear/desativar, não apagar
+    ordem: Mapped[int] = mapped_column(Integer, default=0)
+    descricao: Mapped[str | None] = mapped_column(Text)
+
+
+class OperadorEvento(Base):
+    """Apontamento na linha do tempo do operador. Nunca é apagado: o que está errado é anulado, com motivo."""
+
+    __tablename__ = "operador_eventos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operador_chave: Mapped[str] = mapped_column(String(160), index=True)  # services/ponto.chave(nome)
+    operador_nome: Mapped[str] = mapped_column(String(160))
+    grupo: Mapped[str | None] = mapped_column(String(128), index=True)  # equipe (escopo do supervisor)
+    tipo: Mapped[str] = mapped_column(ForeignKey("evento_tipos.codigo"), index=True)
+    origem: Mapped[str] = mapped_column(String(10), default="manual")  # manual | automatico
+    gravidade: Mapped[str] = mapped_column(String(10), default="info", index=True)  # info | atencao | critico
+    titulo: Mapped[str] = mapped_column(String(160))
+    descricao: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[date] = mapped_column(Date, index=True)
+    call_id: Mapped[int | None] = mapped_column(ForeignKey("calls.id"), index=True)
+    valor: Mapped[float | None] = mapped_column(Float)
+    meta: Mapped[float | None] = mapped_column(Float)
+    detalhe: Mapped[dict | None] = mapped_column(JSON)
+    dedup: Mapped[str | None] = mapped_column(String(220), unique=True)  # eventos automáticos: um por situação
+    autor_id: Mapped[int | None] = mapped_column(Integer)
+    autor_nome: Mapped[str | None] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    anulado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    anulado_por: Mapped[str | None] = mapped_column(String(80))
+    anulado_motivo: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_operador_eventos_op_data", "operador_chave", "data"),)

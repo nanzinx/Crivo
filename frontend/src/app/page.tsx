@@ -5,6 +5,7 @@ import { AlertTriangle, Ear, FileSpreadsheet, PhoneCall, PhoneOff, RefreshCw, Sh
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense } from "react";
+import { useAuth } from "@/components/auth-context";
 import { CategoryBreakdown } from "@/components/charts/category-breakdown";
 import { ContrastMatrix, HourHeatmap } from "@/components/charts/heat";
 import { DESLIG, OperatorRanking, SplitBar } from "@/components/charts/ranking";
@@ -29,6 +30,7 @@ export default function Page() {
 function Dashboard() {
   const { filters: f, setFilters, query } = useFilters();
   const router = useRouter();
+  const { veSistema } = useAuth();
   const opts = { placeholderData: keepPreviousData, refetchInterval: 30_000 } as const;
   const summary = useQuery({ queryKey: ["summary", query], queryFn: () => api.summary(f), ...opts });
   const timeline = useQuery({ queryKey: ["timeline", query], queryFn: () => api.timeline(f), ...opts });
@@ -159,7 +161,13 @@ function Dashboard() {
       {vazio ? (
         <Card>
           <Empty icon={<PhoneCall className="h-5 w-5" />} title="Nenhuma ligação neste filtro">
-            Ajuste o período ou importe gravações em <Link href="/saude" className="text-brand-ink underline">Saúde do sistema</Link>.
+            {veSistema ? (
+              <>
+                Ajuste o período ou importe gravações em <Link href="/saude" className="text-brand-ink underline">Saúde do sistema</Link>.
+              </>
+            ) : (
+              "Ajuste o período ou peça a um administrador para importar as gravações."
+            )}
           </Empty>
         </Card>
       ) : (
@@ -203,7 +211,11 @@ function Dashboard() {
                     onPick={(tab) => router.push(`/ligacoes?q=${encodeURIComponent(tab)}&divergencia=true`)}
                   />
                 ) : (
-                  <Empty title="Sem tabulações do operador">Envie o relatório da discadora em Saúde do sistema para cruzar os dados.</Empty>
+                  <Empty title="Sem tabulações do operador">
+                    {veSistema
+                      ? "Envie o relatório da discadora em Saúde do sistema para cruzar os dados."
+                      : "Um administrador precisa enviar o relatório da discadora para cruzar os dados."}
+                  </Empty>
                 )
               ) : (
                 <Skeleton className="h-72" />

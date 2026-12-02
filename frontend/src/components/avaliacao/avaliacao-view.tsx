@@ -46,6 +46,7 @@ import {
   type Marca,
   type MarcaItem,
   type ScriptItem,
+  type ScriptSecao,
   type TipoMarca,
 } from "@/lib/api";
 import {
@@ -60,6 +61,7 @@ import {
   DESLIG_LABEL,
 } from "@/lib/utils";
 import { AnalisePainel, Ondas, useEscuta, type Escuta } from "./audio-lados";
+import { useAudio } from "@/lib/use-audio";
 import { ESTADOS, MARCA_COR, calcular, notaTone, secaoAplica } from "./calculo";
 
 const DESFECHOS: { v: Desfecho; label: string; dica: string }[] = [
@@ -132,12 +134,25 @@ export function AvaliacaoView({
       [],
     [script],
   );
+  // objeções (seção "se_ocorrer"): recolhidas até a monitora ligar "A objeção ocorreu?"
+  const [ocorreu, setOcorreu] = useState<Record<number, boolean>>(() =>
+    Object.fromEntries(
+      (inicial.script?.secoes ?? [])
+        .filter((s) => s.aplicabilidade === "se_ocorrer")
+        .map((s) => [
+          s.id,
+          s.itens.some((i) => inicial.itens.some((m) => m.item_id === i.id && m.estado)),
+        ]),
+    ),
+  );
   const aplicaveis = useMemo(
     () =>
-      todosItens.filter((i) =>
-        secaoAplica(i.secao.aplicabilidade, campos.desfecho),
+      todosItens.filter(
+        (i) =>
+          secaoAplica(i.secao.aplicabilidade, campos.desfecho) &&
+          (i.secao.aplicabilidade !== "se_ocorrer" || ocorreu[i.secao.id]),
       ),
-    [todosItens, campos.desfecho],
+    [todosItens, campos.desfecho, ocorreu],
   );
   const [sel, setSel] = useState<number | null>(
     () => todosItens[0]?.id ?? null,
@@ -238,6 +253,24 @@ export function AvaliacaoView({
     }));
     mudou();
   };
+  /** Liga/desliga "A objeção ocorreu?". Desligar limpa as marcações e comentários dos itens do bloco. */
+  const alternarObjecao = (secao: ScriptSecao, ligou: boolean) => {
+    if (leitura) return;
+    setOcorreu((o) => ({ ...o, [secao.id]: ligou }));
+    if (!ligou) {
+      const ids = new Set(secao.itens.map((i) => i.id));
+      setItens((p) =>
+        Object.fromEntries(
+          Object.entries(p).map(([k, m]) => [k, ids.has(m.item_id) ? { item_id: m.item_id, estado: null, comentario: null } : m]),
+        ),
+      );
+      setMarcas((ms) => ms.filter((m) => m.item_id == null || !ids.has(m.item_id)));
+      if (sel != null && ids.has(sel)) setSel(null);
+      mudou();
+    } else {
+      setSel(secao.itens[0]?.id ?? null);
+    }
+  };
   const comentar = (id: number, comentario: string) => {
     setItens((p) => ({
       ...p,
@@ -258,7 +291,9 @@ export function AvaliacaoView({
   const [duracao, setDuracao] = useState(call.duracao_segundos ?? 0);
   const [tocando, setTocando] = useState(false);
   const [vel, setVel] = useState(1);
-  const temAudio = Boolean(call.tem_audio);
+  // a gravação é buscada no Argus ao abrir a avaliação; o player aparece quando ela chega
+  const gravacao = useAudio(call.id, { preparar: true, motivo: "avaliar", ativo: Boolean(call.tem_audio) });
+  const temAudio = Boolean(call.tem_audio) && gravacao.pronto;
   const ir = (s: number) => {
     const t = Math.max(0, Math.min(s, duracao || s));
     if (audio.current && temAudio) audio.current.currentTime = t;
@@ -344,6 +379,26 @@ export function AvaliacaoView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // ------------------------------------------------------------ trocar o script (rascunho ainda sem marcações)
+  const podeTrocarScript =
+    !leitura &&
+    !Object.values(itens).some((i) => i.estado || (i.comentario ?? "").trim()) &&
+    !marcas.some((m) => m.item_id != null);
+  const trocarScript = useMutation({
+    mutationFn: async (modeloId: number) => {
+      if (sujo) await api.salvarAvaliacao(av.id, payload());
+      return api.trocarScriptAvaliacao(av.id, modeloId);
+    },
+    onSuccess: (r) => {
+      setAv(r);
+      setItens(Object.fromEntries(r.itens.map((i) => [i.item_id, i])));
+      setSel(null);
+      setSujo(false);
+      toast.success(`Agora avaliando com o script “${r.script?.modelo?.nome ?? r.script?.nome}”`);
+    },
+    onError: (e) => toast.error((e as Error).message),
   });
 
   // ------------------------------------------------------------ finalizar / não avaliável / reabrir / sair
@@ -520,6 +575,19 @@ export function AvaliacaoView({
                   onPlay={() => setTocando(true)}
                   onPause={() => setTocando(false)}
                 />
+              ) : call.tem_audio && !gravacao.falhou ? (
+                <p className="mb-2 flex items-center gap-2 rounded-lg bg-raised px-2.5 py-1.5 text-[11px] text-ink-2" role="status">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando a gravação no Argus… <span className="num">{gravacao.segundos}s</span>
+                </p>
+              ) : call.tem_audio ? (
+                <p className="mb-2 flex items-center gap-2 rounded-lg bg-critical/10 px-2.5 py-1.5 text-[11px] text-critical" role="alert">
+                  <span className="flex-1">{gravacao.info?.erro || gravacao.info?.mensagem || "Não foi possível buscar a gravação."}</span>
+                  {gravacao.info?.pode_tentar_de_novo !== false && (
+                    <button onClick={gravacao.tentarDeNovo} className="font-medium underline underline-offset-2">
+                      Tentar de novo
+                    </button>
+                  )}
+                </p>
               ) : (
                 <p className="mb-2 rounded-lg bg-warn/15 px-2.5 py-1.5 text-[11px] text-ink-2">
                   Sem gravação disponível: arraste o cursor para marcar os
@@ -604,6 +672,7 @@ export function AvaliacaoView({
 
             <AnalisePainel
               call={call}
+              pronto={temAudio}
               escuta={escuta}
               setEscuta={setEscuta}
               leitura={leitura}
@@ -712,6 +781,14 @@ export function AvaliacaoView({
 
         {/* ------------------------------------------------ coluna do script */}
         <div className="space-y-4">
+          <ScriptChip
+            nome={script.modelo?.nome ?? script.nome}
+            numero={script.numero}
+            modeloId={script.modelo_id}
+            podeTrocar={podeTrocarScript}
+            trocando={trocarScript.isPending}
+            onTrocar={(id) => trocarScript.mutate(id)}
+          />
           <section className="card p-4">
             <h2 className="card-title mb-2">Desfecho da ligação</h2>
             <div
@@ -749,6 +826,8 @@ export function AvaliacaoView({
 
           {script.secoes.map((s) => {
             const aplica = secaoAplica(s.aplicabilidade, campos.desfecho);
+            const objecao = s.aplicabilidade === "se_ocorrer";
+            const aberta = aplica && (!objecao || !!ocorreu[s.id]);
             return (
               <section
                 key={s.id}
@@ -756,15 +835,28 @@ export function AvaliacaoView({
               >
                 <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
                   <h3 className="text-sm font-semibold">{s.titulo}</h3>
-                  {s.aplicabilidade !== "sempre" && (
-                    <Pill tone={aplica ? "brand" : "neutral"}>
-                      {aplica
-                        ? s.aplicabilidade_label
-                        : `${s.aplicabilidade_label}: fora deste desfecho`}
-                    </Pill>
+                  {objecao && aplica ? (
+                    <label className="flex items-center gap-2 text-xs text-ink-2">
+                      <input
+                        type="checkbox"
+                        disabled={leitura}
+                        checked={!!ocorreu[s.id]}
+                        onChange={(e) => alternarObjecao(s, e.target.checked)}
+                        className="accent-brand"
+                      />
+                      A objeção ocorreu?
+                    </label>
+                  ) : (
+                    s.aplicabilidade !== "sempre" && (
+                      <Pill tone={aplica ? "brand" : "neutral"}>
+                        {aplica
+                          ? s.aplicabilidade_label
+                          : `${s.aplicabilidade_label}: fora deste desfecho`}
+                      </Pill>
+                    )
                   )}
                 </header>
-                {aplica ? (
+                {aberta ? (
                   <ol className="divide-y divide-line">
                     {s.itens.map((it) => (
                       <ItemLinha
@@ -783,6 +875,10 @@ export function AvaliacaoView({
                       />
                     ))}
                   </ol>
+                ) : aplica ? (
+                  <p className="px-4 py-3 text-xs text-ink-muted">
+                    Recolhida: não entra na nota se a objeção não ocorreu.
+                  </p>
                 ) : (
                   <p className="px-4 py-3 text-xs text-ink-muted">
                     {campos.desfecho
@@ -1482,5 +1578,56 @@ function Atalhos() {
         ))}
       </dl>
     </details>
+  );
+}
+
+/** Qual script esta avaliação usa; no rascunho sem marcações, a monitora pode trocar. */
+function ScriptChip({
+  nome,
+  numero,
+  modeloId,
+  podeTrocar,
+  trocando,
+  onTrocar,
+}: {
+  nome: string;
+  numero: number;
+  modeloId: number | null;
+  podeTrocar: boolean;
+  trocando: boolean;
+  onTrocar: (modeloId: number) => void;
+}) {
+  const { data: modelos } = useQuery({
+    queryKey: ["script-modelos"],
+    queryFn: api.scriptModelos,
+    enabled: podeTrocar,
+    staleTime: 60_000,
+  });
+  const opcoes = (modelos ?? []).filter((m) => m.ativo && m.versao_ativa);
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Pill tone="brand">
+        Script {nome} v{numero}
+      </Pill>
+      {podeTrocar && opcoes.length > 1 && (
+        <label className="flex items-center gap-1.5 text-ink-muted">
+          trocar para
+          <select
+            value={modeloId ?? ""}
+            disabled={trocando}
+            onChange={(e) => e.target.value && Number(e.target.value) !== modeloId && onTrocar(Number(e.target.value))}
+            aria-label="Trocar o script desta avaliação"
+            className="h-7 rounded-lg border border-line bg-surface px-2 text-xs text-ink outline-none focus:border-brand"
+          >
+            {opcoes.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.nome} (v{m.versao_ativa!.numero})
+              </option>
+            ))}
+          </select>
+          {trocando && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        </label>
+      )}
+    </div>
   );
 }

@@ -189,7 +189,7 @@ def test_reabrir_guarda_como_era_na_auditoria(client):
 
 def test_registro_rapido_reaberto_ganha_o_script(client):
     cid = _call()
-    client.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "SEM_INTERESSE"})
+    client.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "LIGACAO_MUDA", "motivo": "sem fala do cliente"})
     a_id = client.get(f"/api/v1/calls/{cid}").json()["avaliacao"]["id"]
     r = client.post(f"/api/v1/avaliacoes/{a_id}/reabrir", json={"motivo": "avaliar o script"}).json()
     assert r["script"] is not None and r["calculo"]["pendentes"]
@@ -241,7 +241,7 @@ def test_registro_rapido_respeita_a_trava():
         avaliacoes.iniciar(db, db.get(Call, cid), ana)
         db.commit()
     with TestClient(app) as c:  # sem login = "Acesso local", que não é a Ana
-        r = c.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "SEM_INTERESSE"})
+        r = c.post(f"/api/v1/calls/{cid}/resultado", json={"categoria": "LIGACAO_MUDA", "motivo": "sem fala do cliente"})
         assert r.status_code == 409 and "Ana.Trava" in r.json()["detail"]
 
 

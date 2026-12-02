@@ -26,6 +26,8 @@ const KEYS: (keyof Filters)[] = [
   "q",
 ];
 
+export type Ordenar = "recentes" | "antigas";
+
 /** Filtros vivem na URL: dá para compartilhar o link de uma visão filtrada. */
 export function useFilters() {
   const sp = useSearchParams();
@@ -42,6 +44,8 @@ export function useFilters() {
   }, [sp]);
 
   const page = Number(sp.get("page") || 1);
+  // Ordenação também vive na URL, mas fica fora de KEYS: não conta como filtro ativo
+  const ordenar: Ordenar = sp.get("ordenar") === "antigas" ? "antigas" : "recentes";
 
   // Duas mudanças seguidas (ex.: "das" e "às") antes de o router atualizar a URL não podem apagar
   // uma à outra: a segunda parte da URL que a primeira acabou de pedir.
@@ -83,10 +87,27 @@ export function useFilters() {
     [atual, replace],
   );
 
-  const reset = useCallback(() => replace(new URLSearchParams()), [replace]);
+  const setOrdenar = useCallback(
+    (o: Ordenar) => {
+      const next = atual();
+      if (o === "recentes") next.delete("ordenar");
+      else next.set("ordenar", o);
+      next.delete("page");
+      replace(next);
+    },
+    [atual, replace],
+  );
+
+  // Limpar filtros mantém a ordenação escolhida
+  const reset = useCallback(() => {
+    const next = new URLSearchParams();
+    const o = atual().get("ordenar");
+    if (o) next.set("ordenar", o);
+    replace(next);
+  }, [atual, replace]);
 
   const active = KEYS.filter((k) => filters[k]).length;
-  return { filters, setFilters, page, setPage, reset, active, query: sp.toString() };
+  return { filters, setFilters, page, setPage, ordenar, setOrdenar, reset, active, query: sp.toString() };
 }
 
 export type Preset = { id: string; label: string; range: () => [string, string] };

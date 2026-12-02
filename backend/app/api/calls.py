@@ -1,13 +1,13 @@
 import csv
 import io
 import logging
+import math
 import os
 import tempfile
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, model_validator
 from sqlalchemy import case, extract, func, or_, select
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models import Avaliacao, Call, Tabulacao, agora
-from ..services import analise_audio, avaliacoes, exportacoes, exportar_zip, planilha, tabulacoes
+from ..services import analise_audio, audio, avaliacoes, exportacoes, exportar_zip, planilha, tabulacoes
 from ..taxonomy import CATEGORIES, label_cat, label_sub, valid
 from ..services import equipes
 from .auth import escopo_equipe, exigir_papel
@@ -128,6 +128,7 @@ def _avaliacoes_de(db: Session, calls) -> dict[int, Avaliacao]:
 def serialize(c: Call, full: bool = False, confirmadas: set[int] | None = None,
               avals: dict[int, Avaliacao] | None = None) -> dict:
     a = (avals or {}).get(c.avaliacao_id) if c.avaliacao_id else None
+    estado_audio = audio.estado(c)
     d = {
         "id": c.id,
         "id_ligacao": c.id_ligacao,
@@ -167,12 +168,13 @@ def serialize(c: Call, full: bool = False, confirmadas: set[int] | None = None,
         "avaliado_por": a.monitora_nome if a else None,
         "avaliado_em": a.finalizada_em.isoformat() if a and a.finalizada_em else None,
         "ligacao_referencia_id": c.ligacao_referencia_id,
-        "tem_audio": bool(c.caminho_audio),
+        "tem_audio": estado_audio != audio.INDISPONIVEL,  # dá para ouvir: no servidor ou buscando no Argus
+        "audio_estado": estado_audio,
         "erro": c.erro,
     }
     if full:
         an = c.analise_audio
-        d.update(avaliacao=avaliacoes.serializar(a), nome_arquivo=c.nome_arquivo,
+        d.update(avaliacao=avaliacoes.serializar(a), nome_arquivo=c.nome_arquivo, audio=audio.descrever(c),
                  analise_audio=an, alerta_audio=analise_audio.alerta_tabulacao(an, c.tabulacao_normalizada)
                  if an and not an.get("erro") else None)
     return d
@@ -224,23 +226,26 @@ def list_calls(
     f: Filtros = Depends(),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
-    ordenar: str | None = Query(None, pattern="^(data|gravidade)$"),
+    ordenar: str | None = Query(None, pattern="^(recentes|antigas|data|gravidade)$"),
     db: Session = Depends(get_db),
 ):
     base = f(select(Call))
     total = db.scalar(select(func.count()).select_from(base.subquery()))
-    ordem = [Call.data_ligacao.desc(), Call.id.desc()]
+    if ordenar == "antigas":
+        ordem = [Call.data_ligacao.asc().nullslast(), Call.id.asc()]
+    else:  # "recentes" (padrão); "data" é sinônimo
+        ordem = [Call.data_ligacao.desc(), Call.id.desc()]
     if ordenar == "gravidade":  # alta, média, baixa e depois o resto; dentro de cada uma, as mais recentes
         ordem.insert(0, case({"alta": 0, "media": 1, "baixa": 2}, value=Call.divergencia_gravidade, else_=3))
     rows = db.scalars(base.order_by(*ordem).offset((page - 1) * page_size).limit(page_size))
     rows = rows.all()
     conf, avals = _confirmadas(db), _avaliacoes_de(db, rows)
-    return {"total": total, "page": page, "page_size": page_size,
+    return {"total": total, "page": page, "page_size": page_size, "paginas": max(1, math.ceil(total / page_size)),
             "items": [serialize(c, confirmadas=conf, avals=avals) for c in rows]}
 
 
 EXPORT_LIMITE = 50000
-STATUS_LABEL = {"pendente": "Aguardando gravação", "pendente_avaliacao": "Aguardando avaliação",
+STATUS_LABEL = {"pendente": "Sem gravação", "pendente_avaliacao": "Aguardando avaliação",
                 "em_avaliacao": "Em avaliação", "avaliada": "Avaliada", "nao_avaliavel": "Não avaliável",
                 "erro": "Erro no download"}
 
@@ -312,11 +317,11 @@ def export_calls_xlsx(request: Request, f: Filtros = Depends(), db: Session = De
         "Content-Disposition": f'attachment; filename="{planilha.nome_arquivo("ligacoes")}"'})
 
 
-@router.get("/calls/gravacoes.zip")
-def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
-                     _u=Depends(exigir_papel("monitora", "admin", "supervisor",
-                                             mensagem="O perfil só leitura não baixa gravações."))):
-    """Gravações filtradas (ou `ids=1,2,3`) num .zip: Equipe / Operador / Cliente / Tabulação."""
+baixa_zip = exigir_papel("monitora", "admin", "supervisor", mensagem="O perfil só leitura não baixa gravações.")
+
+
+def _selecao_zip(db: Session, f: "Filtros", ids: str | None):
+    """Ligações do .zip: as filtradas (ou `ids=1,2,3`), com os limites de quantidade."""
     stmt = f(select(Call))
     if ids:
         try:
@@ -330,12 +335,62 @@ def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None =
     if total > settings.zip_max_gravacoes:
         raise HTTPException(413, f"{total} ligações: o limite por arquivo é {settings.zip_max_gravacoes}. "
                                  "Diminua o período ou filtre por equipe/operador.")
-    calls = db.scalars(stmt.order_by(Call.grupo_origem, Call.operador_nome, Call.data_ligacao)).all()
+    return stmt
+
+
+@router.post("/calls/gravacoes-zip", status_code=202)
+def iniciar_zip(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
+                _u=Depends(baixa_zip)):
+    """Começa a montar o .zip das gravações filtradas (baixa do Argus as que faltam). Acompanhe por
+    GET /calls/gravacoes-zip/{id} e baixe em .../arquivo. Um por pessoa e dois no servidor ao mesmo tempo (429)."""
+    lista = db.scalars(_selecao_zip(db, f, ids).with_only_columns(Call.id)).all()
+    try:
+        job = exportar_zip.iniciar_job(lista, getattr(request.state, "usuario", None))
+    except exportar_zip.Ocupado as e:
+        raise HTTPException(429, str(e))
+    return exportar_zip.serializar_job(job)
+
+
+def _job_zip(request: Request, job_id: str) -> "exportar_zip.ZipJob":
+    """O job, se for de quem pede (ou de um administrador). Senão, 404: nem confirma que existe."""
+    job = exportar_zip.job(job_id)
+    u = getattr(request.state, "usuario", None)
+    if job is None or (settings.auth_ativo and u.papel != "admin" and job.dono_id != u.id):
+        raise HTTPException(404, "Arquivo não encontrado (ele fica disponível por 1 hora depois de pronto).")
+    return job
+
+
+@router.get("/calls/gravacoes-zip/{job_id}")
+def estado_zip(job_id: str, request: Request, _u=Depends(baixa_zip)):
+    return exportar_zip.serializar_job(_job_zip(request, job_id))
+
+
+@router.get("/calls/gravacoes-zip/{job_id}/arquivo")
+def arquivo_zip(job_id: str, request: Request, _u=Depends(baixa_zip)):
+    job = _job_zip(request, job_id)
+    if job.status != "pronto" or not job.arquivo or not os.path.isfile(job.arquivo):
+        raise HTTPException(409, job.erro or "O arquivo ainda está sendo montado.")
+    return FileResponse(job.arquivo, media_type="application/zip", filename=job.nome,
+                        headers={"X-Gravacoes-Incluidas": str(job.incluidas), "X-Gravacoes-Sem-Audio": str(job.sem_audio)})
+
+
+@router.get("/calls/gravacoes.zip")
+def baixar_gravacoes(request: Request, f: Filtros = Depends(), ids: str | None = None, db: Session = Depends(get_db),
+                     _u=Depends(baixa_zip)):
+    """Gravações filtradas (ou `ids=1,2,3`) num .zip, na hora: Equipe / Operador / Cliente / Tabulação.
+
+    Mantido por compatibilidade: baixa do Argus as que faltam antes de responder, o que pode passar dos 30 s do proxy
+    do painel. O painel usa o job (POST /calls/gravacoes-zip)."""
+    stmt = _selecao_zip(db, f, ids)
+    ordem = (Call.grupo_origem, Call.operador_nome, Call.data_ligacao)
+    u = getattr(request.state, "usuario", None)
+    faltas = exportar_zip.baixar_faltantes(db.scalars(stmt.order_by(*ordem)).all(), u)
+    db.expire_all()  # recarrega o caminho das que acabaram de chegar
+    calls = db.scalars(stmt.order_by(*ordem)).all()
     tmp = tempfile.NamedTemporaryFile(prefix="crivo_", suffix=".zip", delete=False)
     try:
         with tmp:
-            u = getattr(request.state, "usuario", None)
-            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls), u.nome if u else None)
+            r = exportar_zip.gerar(tmp, calls, _avaliacoes_de(db, calls), u.nome if u else None, faltas)
     except Exception:
         os.unlink(tmp.name)
         raise
@@ -365,15 +420,21 @@ class ResultadoIn(BaseModel):
     subcategoria: str | None = None
     pediu_nao_ligar: bool = False
     nao_avaliavel: bool = False
-    motivo: str | None = None  # obrigatório quando não avaliável
+    motivo: str | None = None  # sempre obrigatório (registro rápido)
 
     @model_validator(mode="after")
     def _validar(self):
+        if not (self.motivo or "").strip():
+            raise ValueError("Informe o motivo do registro rápido." if not self.nao_avaliavel
+                             else "Informe por que a ligação não pode ser avaliada.")
         if self.nao_avaliavel:
-            if not (self.motivo or "").strip():
-                raise ValueError("Informe por que a ligação não pode ser avaliada.")
-        elif not self.categoria or not valid(self.categoria, self.subcategoria):
+            return self
+        if not self.categoria or not valid(self.categoria, self.subcategoria):
             raise ValueError("Categoria/subcategoria fora da taxonomia.")
+        if self.categoria not in avaliacoes.CATEGORIAS_SEM_CONVERSA:
+            raise ValueError("Ligação com conversa: faça a avaliação completa pelo script.")
+        if self.pediu_nao_ligar:
+            raise ValueError("Pedido de não ligar só existe em ligação com conversa: avalie pelo script.")
         return self
 
 
@@ -384,36 +445,83 @@ def registrar_resultado(call_id: int, r: ResultadoIn, request: Request, db: Sess
     c = db.get(Call, call_id)
     if not c:
         raise HTTPException(404, "Ligação não encontrada")
-    if c.status in (avaliacoes.PENDENTE, avaliacoes.ERRO) and not c.caminho_audio:
-        raise HTTPException(409, "A gravação desta ligação ainda não foi baixada.")
+    if c.status in (avaliacoes.PENDENTE, avaliacoes.ERRO) and not audio.tem_gravacao(c):
+        raise HTTPException(409, "Esta ligação não tem gravação.")
     a = db.get(Avaliacao, c.avaliacao_id) if c.avaliacao_id else None
     u = getattr(request.state, "usuario", None)
     if a and a.status == "rascunho" and avaliacoes.trava_ativa(a) and not avaliacoes.e_minha(a, u):
         raise HTTPException(409, f"{a.trava_nome or 'Outra monitora'} está avaliando esta ligação agora.")
-    avaliacoes.registrar_resultado(db, c, r.categoria, r.subcategoria, r.pediu_nao_ligar, r.nao_avaliavel, r.motivo,
-                                   usuario=getattr(request.state, "usuario", None))
+    try:
+        avaliacoes.registrar_resultado(db, c, r.categoria, r.subcategoria, r.pediu_nao_ligar, r.nao_avaliavel, r.motivo,
+                                       usuario=getattr(request.state, "usuario", None), rapido=True)
+    except avaliacoes.Conflito as e:
+        raise HTTPException(409, str(e))
+    except avaliacoes.Invalida as e:
+        raise HTTPException(422, str(e))
     db.commit()
     return _detalhe(db, c)
 
 
 @router.post("/calls/{call_id}/analise-audio")
-def analisar_audio(call_id: int, refazer: bool = False, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
-    """Analisa o áudio agora (fala por lado, bip, sugestão). Guarda na ligação; `refazer` ignora o que já existe."""
+def analisar_audio(call_id: int, request: Request, refazer: bool = False, db: Session = Depends(get_db),
+                   grupos=Depends(escopo_equipe)):
+    """Analisa o áudio agora (fala por lado, bip, sugestão). Guarda na ligação; `refazer` ignora o que já existe.
+
+    Sem o arquivo no servidor: pede o download ao Argus e responde 409 (ouça a gravação e analise depois)."""
     c = call_visivel(db, call_id, grupos)
-    if not c.caminho_audio or not Path(c.caminho_audio).is_file():
-        raise HTTPException(404, "Gravação indisponível")
+    if not audio.no_disco(c):
+        e = audio.solicitar(db, c, "analisar", getattr(request.state, "usuario", None))
+        d = audio.descrever(c)
+        raise HTTPException(409, "A gravação ainda não está no servidor: aguarde ela chegar do Argus." if e == audio.BAIXANDO
+                            else d["erro"] or d["mensagem"])
     analise_audio.analisar_ligacao(db, c, forcar=refazer)
     db.commit()
     return _detalhe(db, c)
 
 
-@router.get("/calls/{call_id}/audio")
-def get_audio(call_id: int, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+MOTIVOS_GET = "^(ouvir|avaliar|analisar|zip)$"
+ESPERA_AUDIO_S = 5  # o GET do arquivo espera um pouco um download rápido antes de responder 202
+
+
+@router.get("/calls/{call_id}/audio/estado")
+def estado_audio(call_id: int, request: Request, preparar: bool = False, tentar_de_novo: bool = False,
+                 motivo: str = Query("ouvir", pattern=MOTIVOS_GET), db: Session = Depends(get_db),
+                 grupos=Depends(escopo_equipe)):
+    """Estado da gravação. `preparar` pede o download ao Argus se ela não estiver no servidor (sem esperar);
+    `tentar_de_novo` insiste depois de uma falha. É GET (e idempotente) porque o perfil leitura também ouve."""
     c = call_visivel(db, call_id, grupos)
-    if not c.caminho_audio or not Path(c.caminho_audio).exists():
-        raise HTTPException(404, "Áudio indisponível")
-    media = "audio/wav" if c.caminho_audio.lower().endswith(".wav") else "audio/mpeg"
-    return FileResponse(c.caminho_audio, media_type=media)
+    if preparar or tentar_de_novo:
+        e = audio.solicitar(db, c, motivo, getattr(request.state, "usuario", None), tentar_de_novo=tentar_de_novo)
+        if e == audio.DISPONIVEL:
+            audio.tocar_acesso(db, c)  # abrir para ouvir ou avaliar conta como uso
+    return audio.descrever(c)
+
+
+@router.get("/calls/{call_id}/audio")
+def get_audio(call_id: int, request: Request, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+    """O arquivo da gravação (200). Se ainda não está no servidor, pede ao Argus e responde 202 com Retry-After
+    (o player consulta /audio/estado até ficar pronta). 404: sem gravação; 410: o Argus não tem; 502: o download falhou."""
+    c = call_visivel(db, call_id, grupos)
+    if not audio.tem_gravacao(c):
+        raise HTTPException(404, "Esta ligação não tem gravação.")
+    usuario = getattr(request.state, "usuario", None)
+    e = audio.estado(c)
+    if e != audio.DISPONIVEL:
+        if audio.solicitar(db, c, "ouvir", usuario) == audio.BAIXANDO:
+            e = audio.aguardar(db, c, ESPERA_AUDIO_S)
+    if e == audio.DISPONIVEL:
+        audio.tocar_acesso(db, c)
+        db.refresh(c)
+        if audio.no_disco(c):
+            media = "audio/wav" if c.caminho_audio.lower().endswith(".wav") else "audio/mpeg"
+            return FileResponse(c.caminho_audio, media_type=media)
+        audio.solicitar(db, c, "ouvir", usuario)  # a limpeza apagou agora há pouco: busca de novo
+    d = audio.descrever(c)
+    if d["estado"] == audio.INDISPONIVEL:
+        raise HTTPException(410, d["erro"] or d["mensagem"])
+    if d["estado"] == audio.FALHOU:
+        raise HTTPException(502, f"{d['mensagem']} {d['erro'] or ''}".strip())
+    return JSONResponse(d, status_code=202, headers={"Retry-After": "2"})
 
 
 @router.get("/taxonomy")

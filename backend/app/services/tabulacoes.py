@@ -3,9 +3,10 @@
 Fluxo:
 1. Toda tabulação que chega (webhook, polling, relatório da discadora) entra no catálogo com um
    significado SUGERIDO a partir do texto (`sugerir`).
-2. A equipe confirma ou corrige na tela "Modelo de tabulação" (ou importa uma planilha).
+2. A sugestão já vale na divergência, sem precisar de confirmação. O administrador pode corrigi-la na
+   Configuração (aba Tabulações) ou importar uma planilha; só ele altera o modelo.
 3. A divergência (pipeline.calcular_divergencia) usa a regra do catálogo; ao editar, as ligações
-   daquela tabulação são recalculadas.
+   daquela tabulação são recalculadas. "Reaplicar sugestões" refaz a sugestão das ainda não revisadas.
 
 Uma regra diz:
 - `tipo`: "resultado" (afirma um resultado), "nao_tabulado" (operador não registrou resultado,

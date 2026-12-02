@@ -2,13 +2,14 @@
 
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { AlertTriangle, Ear, ChevronLeft, ChevronRight, FileArchive, FileSpreadsheet, ListMusic, PhoneIncoming, PhoneOutgoing } from "lucide-react";
+import { AlertTriangle, Ear, FileArchive, FileSpreadsheet, ListMusic, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { CallDrawer, PlayButton } from "@/components/calls/call-drawer";
 import { FilterBar } from "@/components/filters/filter-bar";
 import { useFilters } from "@/components/filters/use-filters";
 import { Button, Card, CategoryBadge, Empty, GravidadePill, NaoLigarPill, Pill, Skeleton } from "@/components/ui/primitives";
+import { Paginacao } from "@/components/ui/paginacao";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
 import { api, baixarGravacoesZip, exportUrl, exportXlsxUrl, type Call } from "@/lib/api";
@@ -25,18 +26,28 @@ export default function Page() {
 }
 
 function Ligacoes() {
-  const { filters: f, page, setPage, query } = useFilters();
+  const { filters: f, page, setPage, ordenar, setOrdenar, query } = useFilters();
   const { podeEditar } = useAuth();
   const zip = useMutation({
     mutationFn: () => {
       toast(`Montando o .zip com ${fmtInt(data?.total ?? 0)} ligações…`, { id: "zip", duration: 60_000 });
-      return baixarGravacoesZip(f);
+      return baixarGravacoesZip(f, (j) => {
+        const txt =
+          j.status === "baixando"
+            ? `Buscando gravações no Argus: ${fmtInt(j.baixadas)} de ${fmtInt(j.a_baixar)}…`
+            : j.status === "compactando"
+              ? "Compactando o .zip…"
+              : j.status === "na_fila"
+                ? "Aguardando outro .zip terminar…"
+                : null;
+        if (txt) toast(txt, { id: "zip", duration: 60_000 });
+      });
     },
     onSuccess: (r) =>
       toast.success(`${fmtInt(r.incluidas)} gravações no .zip`, {
         id: "zip",
         duration: 8000,
-        description: r.semAudio ? `${fmtInt(r.semAudio)} ligações sem gravação no servidor (listadas em lista_gravacoes.csv)` : undefined,
+        description: r.semAudio ? `${fmtInt(r.semAudio)} ligações sem gravação (motivo na planilha lista_gravacoes.xlsx do .zip)` : undefined,
       }),
     onError: (e) => toast.error((e as Error).message, { id: "zip", duration: 10_000 }),
   });
@@ -46,7 +57,7 @@ function Ligacoes() {
   const [cursor, setCursor] = useState(0);
   const { data, isLoading, isFetching } = useQuery({
     queryKey: ["calls", query],
-    queryFn: () => api.calls(f, page, PAGE_SIZE),
+    queryFn: () => api.calls(f, page, PAGE_SIZE, ordenar),
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
   });
@@ -64,7 +75,12 @@ function Ligacoes() {
   );
 
   const items = data?.items ?? [];
-  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const paginas = data?.paginas ?? 1;
+
+  // Filtro que reduz o total pode deixar a página pedida além da última: volta para a última
+  useEffect(() => {
+    if (data && page > paginas) setPage(paginas);
+  }, [data, page, paginas, setPage]);
 
   // Navegação por teclado: j/k move, Enter abre
   useEffect(() => {
@@ -119,6 +135,21 @@ function Ligacoes() {
       <FilterBar showStatus />
 
       <Card className="p-0 sm:p-0">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 text-xs text-ink-muted">
+          <span>{data ? `${fmtInt(data.total)} ${data.total === 1 ? "ligação" : "ligações"}` : "Carregando…"}</span>
+          <label className="flex items-center gap-2">
+            <span>Ordenar</span>
+            <select
+              value={ordenar}
+              onChange={(e) => setOrdenar(e.target.value as "recentes" | "antigas")}
+              aria-label="Ordenar ligações"
+              className="h-8 rounded-xl border border-line bg-surface px-2.5 text-xs text-ink outline-none transition hover:border-ink/20 focus:border-brand"
+            >
+              <option value="recentes">Mais recentes</option>
+              <option value="antigas">Mais antigas</option>
+            </select>
+          </label>
+        </div>
         {isLoading ? (
           <div className="space-y-2 p-4">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -126,7 +157,7 @@ function Ligacoes() {
             ))}
           </div>
         ) : items.length === 0 ? (
-          <Empty icon={<ListMusic className="h-5 w-5" />} title="Nenhuma ligação com esses filtros">
+          <Empty icon={<ListMusic className="h-5 w-5" />} title="Nenhuma ligação">
             Tente ampliar o período ou limpar os filtros.
           </Empty>
         ) : (
@@ -194,25 +225,12 @@ function Ligacoes() {
         )}
 
         {data && data.total > 0 && (
-          <footer className="flex items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-ink-muted">
-            <span className="num">
-              {fmtInt((page - 1) * PAGE_SIZE + 1)}–{fmtInt(Math.min(page * PAGE_SIZE, data.total))} de {fmtInt(data.total)}
-            </span>
-            <span className="hidden lg:inline">
+          <footer className="flex flex-col gap-2 border-t border-line px-4 py-3">
+            <Paginacao page={page} paginas={paginas} total={data.total} pageSize={PAGE_SIZE} onPage={setPage} />
+            <span className="hidden text-xs text-ink-muted lg:inline">
               <kbd className="rounded border border-line px-1">j</kbd>/<kbd className="rounded border border-line px-1">k</kbd> navegar ·{" "}
               <kbd className="rounded border border-line px-1">Enter</kbd> abrir · <kbd className="rounded border border-line px-1">espaço</kbd> tocar
             </span>
-            <div className="flex items-center gap-1">
-              <Button size="icon" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Página anterior">
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <span className="num px-1">
-                {page}/{pages}
-              </span>
-              <Button size="icon" variant="ghost" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Próxima página">
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            </div>
           </footer>
         )}
       </Card>

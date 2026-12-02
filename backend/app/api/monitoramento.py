@@ -1,10 +1,10 @@
-"""Alertas automáticos, relatório diário e teste das notificações."""
+"""Alertas automáticos, relatório diário e teste das notificações. Só administrador e leitura (ver main.py)."""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from sqlalchemy import false, or_, select, true
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -41,18 +41,10 @@ def _regras() -> list[dict]:
     ]
 
 
-def _visivel(grupos: list[str] | None):
-    """Supervisor: alertas das equipes dele e os gerais (sem equipe: tronco, LGPD, sistema)."""
-    if grupos is None:
-        return true()
-    return or_(Alerta.grupo.is_(None), Alerta.grupo.in_(grupos) if grupos else false())
-
-
 @router.get("/alertas")
 def listar(db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
-    abertos = db.scalars(select(Alerta).where(Alerta.resolvido_em.is_(None), _visivel(grupos))
-                         .order_by(Alerta.nivel, Alerta.aberto_em.desc())).all()
-    recentes = db.scalars(select(Alerta).where(Alerta.resolvido_em.is_not(None), _visivel(grupos))
+    abertos = alertas.visiveis(db, grupos)
+    recentes = db.scalars(select(Alerta).where(Alerta.resolvido_em.is_not(None), alertas.filtro_visivel(grupos))
                           .order_by(Alerta.resolvido_em.desc()).limit(30)).all()
     return {
         "abertos": [alertas.serializar(a) for a in abertos],
