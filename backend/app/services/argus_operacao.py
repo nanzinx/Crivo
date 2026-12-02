@@ -178,8 +178,12 @@ def importar_ponto(db: Session, dia: date, pausas: bool = True) -> dict:
     return out
 
 
+DIAS_RECUPERAR = 7  # o ciclo busca de novo os dias fechados que faltam, até esta distância
+_fechados_buscados: set[date] = set()  # dias fechados já buscados neste processo (dia vazio não deixa registro)
+
+
 def ciclo(db: Session, t: datetime | None = None) -> dict:
-    """Rodado periodicamente: operadores, ponto de hoje e (uma vez) o de ontem fechado."""
+    """Rodado periodicamente: operadores, ponto de hoje e (uma vez cada) os dias fechados que faltam."""
     t = t or agora()
     out: dict = {}
     try:
@@ -191,12 +195,18 @@ def ciclo(db: Session, t: datetime | None = None) -> dict:
         status.registrar(status.OPERADORES, False, f"listarusuarios: {e}")
     try:
         out["hoje"] = importar_ponto(db, t.date())
-        ontem = t.date() - timedelta(days=1)
-        fechado = db.scalar(select(PontoImportacao.id).where(
-            PontoImportacao.tipo == "pausas", PontoImportacao.data_ref == ontem,
-            PontoImportacao.importado_em >= datetime.combine(t.date(), time.min)))
-        if not fechado:  # ontem, completo, depois da meia-noite
-            out["ontem"] = importar_ponto(db, ontem)
+        # dias fechados que faltam (servidor parado, Argus fora): até 7 dias atrás, cada um uma vez depois de fechado
+        out["fechados"] = []
+        for n in range(DIAS_RECUPERAR, 0, -1):
+            dia = t.date() - timedelta(days=n)
+            fechado = db.scalar(select(PontoImportacao.id).where(
+                PontoImportacao.tipo == "pausas", PontoImportacao.data_ref == dia,
+                PontoImportacao.importado_em >= datetime.combine(dia + timedelta(days=1), time.min)))
+            if not fechado and dia not in _fechados_buscados:
+                importar_ponto(db, dia)
+                db.commit()
+                _fechados_buscados.add(dia)
+                out["fechados"].append(dia.isoformat())
         db.commit()
         status.registrar(status.PONTO, True, f"ponto de {t.strftime('%d/%m')}: {out['hoje']['ponto']['linhas']} linhas")
     except Exception as e:  # noqa: BLE001

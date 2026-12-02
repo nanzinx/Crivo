@@ -380,6 +380,9 @@ def relatorio(db: Session, dia: date, completo: bool = True, grupos_visiveis: li
             v.saida = None
 
     for v in ops.values():
+        # o Argus manda 00:00 quando o operador ainda não saiu (ou não registrou a saída): não é saída de verdade
+        if v.saida is not None and v.entrada is not None and v.saida <= v.entrada:
+            v.saida = None
         v.atraso_min = minutos_atraso(grupos.get((v.grupo or "").casefold()), v.entrada)
     linhas = sorted(ops.values(), key=lambda v: (_sem_acento(v.operador).casefold(), v.operador.casefold()))
     if grupos_visiveis is not None:

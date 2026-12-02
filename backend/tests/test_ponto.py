@@ -160,3 +160,20 @@ def test_config_valida_horario_e_muda_o_relatorio(client):
                                                         "entrada_prevista": "09:30", "tolerancia_min": 5}]})
     ana = _por_nome(client.get("/api/v1/ponto/relatorio", params={"data": "2026-12-01"}).json()["linhas"])["ANA BORDA"]
     assert ana["observacao"] == "Atraso de 28 min"
+
+
+def test_saida_00_00_nao_vira_jornada_negativa():
+    """O Argus manda saída 00:00 quando o operador ainda não saiu: sem saída e sem jornada, nunca "-11:-1"."""
+    from datetime import date as _d
+    from app.services import ponto as _p
+    from app.models import PontoJornada as _PJ
+    dia = _d(2027, 4, 5)
+    with SessionLocal() as db:
+        imp = PontoImportacao(tipo="ponto", data_ref=dia, arquivo="teste", linhas=1)
+        db.add(imp)
+        db.flush()
+        db.add(_PJ(importacao_id=imp.id, data=dia, operador="OPERADORA SEM SAIDA", grupo="TIME X", entrada_seg=10 * 3600,
+                   saida_seg=0))
+        db.commit()
+        l = next(x for x in _p.relatorio(db, dia) if x.operador == "OPERADORA SEM SAIDA")
+    assert l.saida is None and l.jornada_seg is None and l.entrada == 10 * 3600

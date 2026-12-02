@@ -62,7 +62,7 @@ export default function Page() {
   const [ordem, setOrdem] = useState<{ chave: string; desc: boolean }>({ chave: "ligacoes", desc: true });
 
   const filtros: DesempenhoFiltros = { ...intervalo(periodo, ini, fim), grupo: grupo || undefined, agrupar };
-  const { data, isLoading, error } = useQuery({ queryKey: ["desempenho", filtros], queryFn: () => desempenho(filtros) });
+  const { data, isLoading, error, dataUpdatedAt } = useQuery({ queryKey: ["desempenho", filtros], queryFn: () => desempenho(filtros), refetchInterval: 5 * 60_000 });
   const { data: op } = useQuery({ queryKey: ["filters-options"], queryFn: api.options });
 
   const grupos = useMemo(() => {
@@ -99,7 +99,7 @@ export default function Page() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs text-ink-muted">
-            {data?.escopo.restrito ? `Sua equipe: ${data.escopo.grupos?.join(", ") || "nenhuma vinculada"}` : "Todas as equipes"} · cores conforme as metas
+            {data?.escopo.restrito ? `Sua equipe: ${data.escopo.grupos?.join(", ") || "nenhuma vinculada"}` : "Todas as equipes"} · cores conforme as metas{dataUpdatedAt ? ` · atualizado às ${new Date(dataUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}
           </p>
           <h1 className="text-2xl font-semibold tracking-tight">Desempenho</h1>
         </div>

@@ -1,5 +1,5 @@
 """Integração com a API do Argus para operadores/equipes e ponto (respostas simuladas, formato do manual)."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -91,14 +91,20 @@ def test_formato_inesperado_mostra_os_campos_recebidos(client, monkeypatch):
         assert not db.scalars(select(PontoJornada).where(PontoJornada.data == date(2026, 12, 16))).first()
 
 
-def test_ciclo_importa_hoje_e_ontem_fechado(monkeypatch):
+def test_ciclo_importa_hoje_e_os_dias_fechados_que_faltam(monkeypatch):
+    """Servidor parado vários dias: o ciclo traz hoje e cada dia fechado que falta (até 7 dias), uma vez só."""
     chamados = []
     monkeypatch.setattr(argus_client, "listar_usuarios", lambda **k: USUARIOS)
     monkeypatch.setattr(argus_client, "entradas_saidas", lambda inicio, fim: chamados.append(inicio.date()) or iter([]))
     monkeypatch.setattr(argus_client, "pausas_detalhadas", lambda inicio, fim: iter([]))
     with SessionLocal() as db:
-        argus_operacao.ciclo(db, datetime(2026, 12, 20, 9, 0))
-    assert chamados == [date(2026, 12, 20), date(2026, 12, 19)]
+        argus_operacao.ciclo(db, datetime(2027, 3, 20, 9, 0))
+    assert chamados[0] == date(2027, 3, 20)
+    assert sorted(chamados[1:]) == [date(2027, 3, 20) - timedelta(days=n) for n in range(7, 0, -1)]
+    chamados.clear()
+    with SessionLocal() as db:
+        argus_operacao.ciclo(db, datetime(2027, 3, 20, 9, 30))
+    assert chamados == [date(2027, 3, 20)], "os dias fechados já trazidos não são buscados de novo"
 
 
 # --------------------------------------------------------------------------- formato real da API (visto em 30/11/2026)
