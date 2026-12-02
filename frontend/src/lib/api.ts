@@ -73,6 +73,11 @@ export type ScriptVersao = {
   modelo_id: number | null;
   modelo: { id: number; chave: string; nome: string } | null;
   secoes: ScriptSecao[];
+  origem?: "manual" | "pdf";
+  arquivo_nome?: string | null;
+  // só no rascunho importado de PDF
+  texto_origem?: string | null;
+  avisos_importacao?: string[];
 };
 export type ScriptVersaoResumo = Omit<ScriptVersao, "secoes" | "valor_divergencia" | "modelo">;
 /** Script por campanha/grupo (ex.: vendas, URA): cada um com suas versões. */
@@ -665,6 +670,15 @@ export const api = {
   scriptAtivo: (modelo?: number | string) => get<ScriptVersao>("/api/v1/scripts/ativo", { modelo }),
   scriptVersoes: (modelo?: number | string) => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes", { modelo }),
   scriptVersao: (id: number) => get<ScriptVersao>(`/api/v1/scripts/versoes/${id}`),
+  /** Cria um rascunho do script a partir de um PDF (títulos viram blocos; perguntas e falas viram itens). Só admin. */
+  importarPdfScript: async (modeloId: number, arquivo: File) => {
+    const fd = new FormData();
+    fd.append("arquivo", arquivo);
+    fd.append("modelo_id", String(modeloId));
+    const r = await fetch("/api/v1/scripts/importar-pdf", { method: "POST", body: fd });
+    await verificar(r);
+    return (await r.json()) as { versao: ScriptVersao; avisos: string[] };
+  },
   novoRascunhoScript: (modeloId?: number) => enviarJson<ScriptVersao>("/api/v1/scripts/versoes", "POST", { modelo_id: modeloId ?? null }),
   scriptModelos: () => get<ScriptModelo[]>("/api/v1/scripts/modelos"),
   criarScriptModelo: (m: { chave: string; nome: string; descricao?: string | null }) => enviarJson<ScriptModelo>("/api/v1/scripts/modelos", "POST", m),

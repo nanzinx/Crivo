@@ -5,12 +5,14 @@ ativa. A ligação usa o modelo da regra que casar com ela (campanha > grupo > t
 A avaliação guarda a versão do script com que foi feita: editar o script cria uma versão nova e não
 muda avaliações antigas. Versão já usada em avaliação não pode ser editada.
 """
+import json
 import re
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import Avaliacao, Call, ScriptItem, ScriptModelo, ScriptRegra, ScriptSecao, ScriptVersao, agora
+from .script_pdf import sugerir_critico
 
 APLICABILIDADES = {"sempre": "Sempre", "venda": "Só se houve venda", "recusa": "Só se houve recusa"}
 PADRAO = "padrao"
@@ -211,7 +213,9 @@ def em_uso(db: Session, versao_id: int) -> int:
 
 def serializar(db: Session, v: ScriptVersao) -> dict:
     m = db.get(ScriptModelo, v.modelo_id) if v.modelo_id else None
-    return {
+    # rascunho vindo de PDF: marca os itens que parecem críticos (só sugestão, a admin decide) e leva o texto extraído
+    importado = v.origem == "pdf" and v.status == "rascunho"
+    out = {
         "id": v.id, "nome": v.nome, "numero": v.numero, "status": v.status, "modelo_id": v.modelo_id,
         "modelo": {"id": m.id, "chave": m.chave, "nome": m.nome} if m else None,
         "valor_divergencia": v.valor_divergencia, "criado_em": v.criado_em.isoformat() if v.criado_em else None,
@@ -221,9 +225,16 @@ def serializar(db: Session, v: ScriptVersao) -> dict:
             "id": s.id, "ordem": s.ordem, "titulo": s.titulo, "aplicabilidade": s.aplicabilidade,
             "aplicabilidade_label": APLICABILIDADES.get(s.aplicabilidade, s.aplicabilidade), "orientacao": s.orientacao,
             "itens": [{"id": i.id, "ordem": i.ordem, "texto": i.texto, "orientacao": i.orientacao, "peso": i.peso,
-                       "critico": bool(i.critico)} for i in itens],
+                       "critico": bool(i.critico),
+                       "critico_sugerido": importado and not i.critico and sugerir_critico(i.texto, i.orientacao)}
+                      for i in itens],
         } for s, itens in secoes_e_itens(db, v.id)],
+        "origem": v.origem or "manual", "arquivo_nome": v.arquivo_nome,
     }
+    if importado:
+        out["texto_origem"] = v.texto_origem
+        out["avisos_importacao"] = json.loads(v.avisos_importacao) if v.avisos_importacao else []
+    return out
 
 
 def _gravar_estrutura(db: Session, v: ScriptVersao, secoes: list[dict]) -> None:

@@ -182,6 +182,12 @@ class ScriptVersao(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     criado_por: Mapped[str | None] = mapped_column(String(80))
     publicada_em: Mapped[datetime | None] = mapped_column(DateTime)
+    # importação por PDF (L10): o PDF em si não é guardado, só o nome, o hash e o texto extraído para conferência
+    origem: Mapped[str | None] = mapped_column(String(10), default="manual")  # manual | pdf (vazio = manual)
+    arquivo_nome: Mapped[str | None] = mapped_column(String(255))
+    arquivo_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    texto_origem: Mapped[str | None] = mapped_column(Text)
+    avisos_importacao: Mapped[str | None] = mapped_column(Text)  # JSON: lista de avisos da importação
 
 
 class ScriptSecao(Base):

@@ -1,8 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, FilePlus2, Pencil, Plus, Rocket, Save, ScrollText, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, FilePlus2, FileUp, Pencil, Plus, Rocket, Save, ScrollText, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-context";
 import { Button, Card, Empty, Pill, Skeleton } from "@/components/ui/primitives";
@@ -49,6 +49,16 @@ export default function ScriptPage() {
     },
     onError: (e) => toast.error((e as Error).message),
   });
+  const pdfRef = useRef<HTMLInputElement>(null);
+  const importar = useMutation({
+    mutationFn: (f: File) => api.importarPdfScript(modelo!.id, f),
+    onSuccess: (r) => {
+      setVid(r.versao.id);
+      recarregar();
+      toast.success(`PDF lido: ${r.versao.secoes.length} blocos. Revise antes de publicar.`);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const ativar = useMutation({
     mutationFn: (ativo: boolean) => api.editarScriptModelo(modelo!.id, { ativo }),
     onSuccess: (m) => {
@@ -69,9 +79,25 @@ export default function ScriptPage() {
           </p>
         </div>
         {admin && modelo && versoes && !versoes.some((x) => x.status === "rascunho") && (
-          <Button variant="soft" onClick={() => novo.mutate()} loading={novo.isPending}>
-            <FilePlus2 className="h-4 w-4" /> {versoes.length ? "Nova versão" : "Criar primeira versão"}
-          </Button>
+          <div className="flex gap-2">
+            <input
+              ref={pdfRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importar.mutate(f);
+                e.target.value = "";
+              }}
+            />
+            <Button variant="outline" onClick={() => pdfRef.current?.click()} loading={importar.isPending} title="Lê os títulos e as falas do PDF e cria um rascunho para revisar">
+              <FileUp className="h-4 w-4" /> Importar PDF
+            </Button>
+            <Button variant="soft" onClick={() => novo.mutate()} loading={novo.isPending}>
+              <FilePlus2 className="h-4 w-4" /> {versoes.length ? "Nova versão" : "Criar primeira versão"}
+            </Button>
+          </div>
         )}
       </header>
 
@@ -371,6 +397,7 @@ function Editor({ v, onSalvo, onPublicado, onDescartado }: { v: ScriptVersao; on
             </Button>
           </div>
         </div>
+        {v.origem === "pdf" && <ImportadoDePdf v={v} />}
         <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
           <label className="block">
             <span className="mb-1 block text-[11px] font-medium text-ink-muted">Nome</span>
@@ -484,6 +511,39 @@ function Editor({ v, onSalvo, onPublicado, onDescartado }: { v: ScriptVersao; on
       <Button variant="outline" onClick={() => mudar((x) => ({ ...x, secoes: [...x.secoes, { titulo: "Novo bloco", aplicabilidade: "sempre", itens: [] }] }))}>
         <Plus className="h-4 w-4" /> Bloco
       </Button>
+    </div>
+  );
+}
+
+/** Faixa do rascunho importado de PDF: avisos da leitura, sugestões de item crítico e o texto extraído para conferir. */
+function ImportadoDePdf({ v }: { v: ScriptVersao }) {
+  const [ver, setVer] = useState(false);
+  const sugeridos = v.secoes.flatMap((s) => s.itens.filter((i) => (i as { critico_sugerido?: boolean }).critico_sugerido).map((i) => i.texto));
+  return (
+    <div className="space-y-2 rounded-xl border border-brand/30 bg-brand/5 p-3 text-xs text-ink-2">
+      <p className="flex items-center gap-1.5 font-medium text-ink">
+        <FileUp className="h-3.5 w-3.5" /> Importado de {v.arquivo_nome ?? "PDF"}: revise os blocos, pesos e itens críticos antes de publicar.
+      </p>
+      {!!v.avisos_importacao?.length && (
+        <ul className="list-disc space-y-0.5 pl-5">
+          {v.avisos_importacao.map((a, i) => (
+            <li key={i}>{a}</li>
+          ))}
+        </ul>
+      )}
+      {sugeridos.length > 0 && (
+        <p>
+          <b>Sugestão de item crítico</b> (marque se concordar): {sugeridos.map((t) => `“${t.length > 70 ? `${t.slice(0, 70)}…` : t}”`).join(" · ")}
+        </p>
+      )}
+      {v.texto_origem && (
+        <div>
+          <button onClick={() => setVer((x) => !x)} className="font-medium underline underline-offset-2">
+            {ver ? "Esconder" : "Ver"} o texto extraído do PDF
+          </button>
+          {ver && <pre className="scroll-thin mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-3 font-sans text-[11px] text-ink-2">{v.texto_origem}</pre>}
+        </div>
+      )}
     </div>
   );
 }

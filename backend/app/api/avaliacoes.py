@@ -1,14 +1,14 @@
 """Avaliação das ligações pela monitoria: script de vendas versionado, fila, rascunho com trava, finalização."""
 from datetime import date, datetime, time
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Avaliacao, Call, Parametro, ScriptModelo, ScriptVersao, agora
-from ..services import avaliacoes, equipes, script, supervisao
+from ..services import avaliacoes, equipes, script, script_pdf, supervisao
 from .auth import escopo_equipe, exigir_papel
 
 router = APIRouter(prefix="/api/v1", tags=["avaliacoes"])
@@ -178,6 +178,27 @@ def script_novo_rascunho(request: Request, dados: NovoRascunhoIn | None = None, 
         rasc = script.novo_rascunho(db, script.ativo(db, m.id), u.nome if u else "Acesso local", m)
         db.commit()
     return script.serializar(db, rasc)
+
+
+@router.post("/scripts/importar-pdf")
+def script_importar_pdf(request: Request, arquivo: UploadFile = File(...), modelo_id: int = Form(...),
+                        db: Session = Depends(get_db), _u=Depends(so_admin)):
+    """Cria um RASCUNHO do modelo a partir de um PDF (leitura por títulos e perguntas, sem IA). A admin revisa e publica."""
+    m = _modelo(db, modelo_id)
+    dados = arquivo.file.read(script_pdf.LIMITE_BYTES + 1)
+    if len(dados) > script_pdf.LIMITE_BYTES:
+        raise HTTPException(413, f"O PDF passa de {script_pdf.LIMITE_BYTES // (1024 * 1024)} MB.")
+    u = _usuario(request)
+    try:
+        v, avisos = script_pdf.importar(db, m, arquivo.filename or "script.pdf", dados, u.nome if u else "Acesso local")
+    except script_pdf.PdfGrande as e:
+        raise HTTPException(413, str(e))
+    except (script_pdf.PdfIlegivel, script_pdf.SemConteudo) as e:
+        raise HTTPException(422, str(e))
+    except script_pdf.RascunhoExistente as e:
+        raise HTTPException(409, str(e))
+    db.commit()
+    return {"versao": script.serializar(db, v), "avisos": avisos}
 
 
 class ItemIn(BaseModel):
