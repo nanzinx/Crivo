@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import worker
-from .api import (auth, avaliacoes, calls, configuracao, eventos, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
+from .api import (auth, avaliacoes, calls, configuracao, desempenho, eventos, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
                   webhooks)
 from .config import settings
 from .database import init_db
@@ -147,6 +147,7 @@ app.include_router(ponto.router, dependencies=protegido)
 app.include_router(operadores.router, dependencies=protegido)
 app.include_router(configuracao.router, dependencies=protegido)
 app.include_router(eventos.router, dependencies=protegido)
+app.include_router(desempenho.router, dependencies=protegido)
 
 
 @app.get("/health")

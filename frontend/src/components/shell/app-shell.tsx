@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bot, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users } from "lucide-react";
+import { Bot, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Users, Table2 } from "lucide-react";
 import { useAuth } from "@/components/auth-context";
 import { Activity, Bell, BellRing, ClipboardCheck, Clock, LayoutDashboard, ScrollText, ListMusic, Moon, Settings2, Sun, MonitorSmartphone } from "lucide-react";
 import Link from "next/link";
@@ -24,6 +24,7 @@ const NAV: ItemNav[] = [
   { href: "/ligacoes", label: "Ligações", short: "Ligações", icon: ListMusic },
   { href: "/monitoria", label: "Monitoria", short: "Monitoria", icon: ClipboardCheck },
   { href: "/supervisao", label: "Supervisão", short: "Supervisão", icon: Users },
+  { href: "/desempenho", label: "Desempenho", short: "Desempenho", icon: Table2, soDesktop: true },
   { href: "/ponto", label: "Controle de ponto", short: "Ponto", icon: Clock },
   { href: "/script", label: "Script de vendas", short: "Script", icon: ScrollText, soDesktop: true },
   { href: "/alertas", label: "Alertas e relatórios", short: "Alertas", icon: BellRing, papeis: PAPEIS_SISTEMA },

@@ -265,6 +265,17 @@ def contagem(db: Session, ini: date | None, fim: date | None, grupos: list[str] 
     return sorted(linhas, key=lambda r: (-r["critico"], -r["atencao"], r["operador"]))
 
 
+def contagem_por_origem(db: Session, ini: date | None, fim: date | None, grupos: list[str] | None = None) -> dict[str, dict]:
+    """Apontamentos válidos por operador: {chave: {manual, automatico, critico}} (painel de desempenho)."""
+    E = OperadorEvento
+    stmt = _filtrar(select(E.operador_chave, func.sum(case((E.origem == "manual", 1), else_=0)),
+                           func.sum(case((E.origem == "automatico", 1), else_=0)),
+                           func.sum(case((E.gravidade == "critico", 1), else_=0))),
+                    grupos=grupos, data_inicio=ini, data_fim=fim).group_by(E.operador_chave)
+    return {k: {"manual": int(m or 0), "automatico": int(a or 0), "critico": int(c or 0)}
+            for k, m, a, c in db.execute(stmt).all()}
+
+
 # --------------------------------------------------------------------------- serialização
 def serializar(ev: OperadorEvento, tipos: dict[str, EventoTipo] | None = None,
                calls: dict[int, Call] | None = None) -> dict:
