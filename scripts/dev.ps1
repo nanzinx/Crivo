@@ -7,7 +7,15 @@ param([switch]$Demo, [switch]$Parar)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
-if ($Parar) { pm2 delete bencrivo-api bencrivo-web; exit 0 }
+# "pm2 delete" de um processo que não existe escreve erro: no Windows PowerShell isso parava o script (Stop)
+function Remover-Processos {
+  $antes = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try { pm2 delete bencrivo-api bencrivo-web 2>&1 | Out-Null } catch { }
+  $ErrorActionPreference = $antes
+}
+
+if ($Parar) { Remover-Processos; exit 0 }
 
 if (-not (Test-Path ".env")) {
   Copy-Item ".env.example" ".env"
@@ -32,7 +40,7 @@ if ($Demo) {
 # compila o painel e sobe. Depois de atualizar o código (git pull), rode este script de novo.
 Write-Host "-> compilando o painel (1 a 2 minutos)"
 Push-Location frontend; npm run build; Pop-Location
-pm2 delete bencrivo-api bencrivo-web 2>$null | Out-Null
+Remover-Processos
 pm2 start ecosystem.config.js
 pm2 status
 Write-Host ""
