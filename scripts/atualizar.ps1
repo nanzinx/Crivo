@@ -1,8 +1,10 @@
-# Atualiza o BenCrivo e sobe tudo (API, painel e o ngrok), num comando só:
-#   powershell -ExecutionPolicy Bypass -File scripts\atualizar.ps1
-# ou dê dois cliques em ATUALIZAR.bat, na pasta do projeto.
+# Atualiza o BenCrivo e sobe a API e o painel SÓ NA MÁQUINA (http://localhost:3000), num comando só:
+#   powershell -ExecutionPolicy Bypass -File scripts\atualizar.ps1            -> localhost (fecha o ngrok, se estiver aberto)
+#   powershell -ExecutionPolicy Bypass -File scripts\atualizar.ps1 -Ngrok     -> também publica na internet pelo ngrok
+# ou dê dois cliques em ATUALIZAR.bat (localhost) / PUBLICAR.bat (com ngrok), na pasta do projeto.
 # Faz: baixa a versão nova do GitHub -> instala o que faltar -> compila o painel -> reinicia pelo pm2
 #      -> (se o ngrok estiver instalado) publica o painel na internet, na porta certa (3000).
+param([switch]$Ngrok)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
@@ -14,11 +16,13 @@ if ($LASTEXITCODE -ne 0) { throw "git pull falhou: há mudanças locais? Rode 'g
 & (Join-Path $PSScriptRoot "dev.ps1")
 
 # ngrok: sempre para a porta 3000 (o painel); a API vai junto pelo painel (/api)
-if (Get-Command ngrok -ErrorAction SilentlyContinue) {
+$antes = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+Get-Process ngrok -ErrorAction SilentlyContinue | Stop-Process -Force  # sem -Ngrok: fica só no localhost
+$ErrorActionPreference = $antes
+if (-not $Ngrok) {
+  Write-Host "Painel só nesta máquina: http://localhost:3000  (para publicar na internet: PUBLICAR.bat)"
+} elseif (Get-Command ngrok -ErrorAction SilentlyContinue) {
   Write-Host "-> publicando o painel no ngrok (porta 3000)"
-  $antes = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-  Get-Process ngrok -ErrorAction SilentlyContinue | Stop-Process -Force
-  $ErrorActionPreference = $antes
   Start-Process ngrok -ArgumentList "http", "3000" -WindowStyle Minimized
   Start-Sleep -Seconds 4
   try {
