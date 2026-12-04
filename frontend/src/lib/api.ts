@@ -844,7 +844,7 @@ export const api = {
   baixarAudioDeNovo: (id: number) => post<{ enfileirada: boolean }>(`/api/v1/sync/reprocess/${id}`),
   importarLocal: () => post<Record<string, unknown>>("/api/v1/sync/local"),
   sincronizarArgus: (p: { ultimos_minutos?: number; data_inicio?: string; data_fim?: string }) =>
-    post<{ ok: boolean; ligacoes: number; sem_tabulacao?: number }>("/api/v1/sync/argus", p),
+    post<{ ok: boolean; ligacoes: number; sem_tabulacao?: number; em_segundo_plano?: boolean; dias?: number; aviso?: string }>("/api/v1/sync/argus", p),
   cruzar: (arquivo?: File) => {
     const fd = new FormData();
     if (arquivo) fd.append("arquivo", arquivo);

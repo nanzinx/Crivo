@@ -55,11 +55,27 @@ def sync_discadora_pasta(db: Session = Depends(get_db)):
     return res
 
 
+_recuperando = __import__("threading").Lock()  # uma recuperação de período por vez
+
+
 @router.post("/argus")
 def sync_argus(data_inicio: date | None = None, data_fim: date | None = None, ultimos_minutos: int | None = None):
     """Polling/backfill via /report/ligacoesdetalhadas (janelas de até 7 dias por consulta).
 
-    As ligações entram direto na fila de avaliação; a gravação é baixada do Argus quando alguém ouve ou avalia."""
+    As ligações entram direto na fila de avaliação; a gravação é baixada do Argus quando alguém ouve ou avalia.
+    Período de mais de 1 dia: roda em segundo plano (o painel corta requisições longas) e o resultado aparece na
+    Saúde do sistema ("Sincronização manual")."""
+    if data_inicio and (data_fim or date.today()) > data_inicio:
+        import threading
+        fim = data_fim or date.today()
+        if _recuperando.locked():
+            return {"ok": True, "em_segundo_plano": True, "ligacoes": 0, "aviso": "Já há uma recuperação em andamento."}
+
+        def _rodar():
+            with _recuperando:
+                sincronizador.sincronizar(None, data_inicio, fim)
+        threading.Thread(target=_rodar, daemon=True, name="recuperar-periodo").start()
+        return {"ok": True, "em_segundo_plano": True, "ligacoes": 0, "dias": (fim - data_inicio).days + 1}
     res = sincronizador.sincronizar(ultimos_minutos, data_inicio, data_fim)
     if not res["ok"]:
         code = 400 if "ARGUS_CAMPAIGN_IDS" in res.get("erro", "") else 502

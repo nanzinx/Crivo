@@ -244,3 +244,19 @@ def test_ao_subir_recupera_os_dias_anteriores(monkeypatch):
     hoje = date(2031, 6, 10)  # sem ligações no banco de teste: todos os 7 dias são buscados
     feitos = sincronizador.recuperar_dias_anteriores(hoje)
     assert pedidos == [hoje - timedelta(days=n) for n in range(1, 8)] and len(feitos) == 7
+
+
+def test_recuperar_periodo_longo_roda_em_segundo_plano(client, monkeypatch):
+    import threading
+    feito = threading.Event()
+    chamado = {}
+
+    def _sinc(minutos, ini, fim, **k):
+        chamado.update(ini=ini, fim=fim)
+        feito.set()
+        return {"ok": True, "ligacoes": 3}
+
+    monkeypatch.setattr(sincronizador, "sincronizar", _sinc)
+    r = client.post("/api/v1/sync/argus", params={"data_inicio": "2026-11-01", "data_fim": "2026-12-04"})
+    assert r.status_code == 200 and r.json()["em_segundo_plano"] is True and r.json()["dias"] == 34
+    assert feito.wait(5) and str(chamado["ini"]) == "2026-11-01" and str(chamado["fim"]) == "2026-12-04"

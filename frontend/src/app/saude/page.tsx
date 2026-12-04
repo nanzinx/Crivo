@@ -286,7 +286,11 @@ function Acoes({ onDone, pendentes }: { onDone: () => void; pendentes: number })
   const processar = useAcao(api.processarPendentes, onDone, (r) => `${r.enfileiradas} gravações pedidas de novo ao Argus`);
   const recentes = useAcao(() => api.sincronizarArgus({ ultimos_minutos: 15 }), onDone, (r) => `${r.ligacoes} ligações recebidas do Argus`);
   const operadores = useAcao(api.sincronizarOperadores, onDone, (r) => `${r.operadores} operadores atualizados · ${r.ligacoes_com_equipe} ligações ganharam equipe`);
-  const backfill = useAcao(() => api.sincronizarArgus({ data_inicio: ini, data_fim: fim }), onDone, (r) => `${r.ligacoes} ligações recebidas do Argus`);
+  const backfill = useAcao(() => api.sincronizarArgus({ data_inicio: ini, data_fim: fim }), onDone, (r) =>
+    r.em_segundo_plano
+      ? r.aviso ?? `Buscando ${r.dias ?? ""} dias no Argus em segundo plano. O resultado aparece em “Sincronização manual”, aqui na Saúde.`
+      : `${r.ligacoes} ligações recebidas do Argus`,
+  );
   const cruzar = useMutation({
     mutationFn: (f: File) => api.cruzar(f),
     onSuccess: (r) => {
