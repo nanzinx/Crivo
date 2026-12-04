@@ -269,6 +269,8 @@ powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 -Demo
 ./scripts/dev.sh --demo --pm2
 ```
 
+**Cópia de teste (Windows):** dois cliques em `TESTE.bat` sobem uma cópia separada em `http://localhost:3100`, com ligações fictícias, sem login e sem falar com o Argus. A de verdade (porta 3000) não é tocada.
+
 **Atualizar e subir de novo (Windows):** dê dois cliques em `ATUALIZAR.bat`, na pasta do projeto. Ele baixa a versão nova do GitHub, compila o painel, reinicia pelo pm2 e abre o ngrok na porta certa (3000).
 
 `-Demo`/`--demo` cria 600 ligações fictícias para testar; sem ele, o banco começa vazio. Abra `http://localhost:3000`. No primeiro acesso, o BenCrivo pede para criar o administrador.
