@@ -12,7 +12,8 @@ log = logging.getLogger("sincronizador")
 
 def _janelas(data_inicio: date | None, data_fim: date | None) -> list[tuple[datetime, datetime]]:
     ini = datetime.combine(data_inicio or date.today(), time.min)
-    fim = datetime.combine(data_fim or date.today(), time.max)
+    fim = datetime.combine(data_fim or date.today(), time(23, 59, 59))
+    fim = min(fim, agora().replace(microsecond=0))  # o Argus recusa período que termina no futuro
     out, cur = [], ini
     while cur < fim:  # API aceita no máximo 7 dias por consulta
         out.append((cur, min(cur + timedelta(days=7) - timedelta(seconds=1), fim)))
@@ -39,10 +40,11 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
     campos: set[str] = set()
     sem_tab: list[int] = []
     completadas = 0
-    try:
-        with SessionLocal() as db:
-            for camp in ids:
-                faltando: list = []
+    erros: dict[int, str] = {}  # uma campanha com erro (ex.: sem permissão no token) não bloqueia as outras
+    with SessionLocal() as db:
+        for camp in ids:
+            faltando: list = []
+            try:
                 for a, b in janelas:
                     for item in argus_client.ligacoes_detalhadas(camp, a, b, ultimos_minutos):
                         item.setdefault("idCampanha", camp)
@@ -52,15 +54,22 @@ def sincronizar(ultimos_minutos: int | None = None, data_inicio: date | None = N
                             novos += 1
                             if not call.tabulacao_operador:
                                 faltando.append(call)
-                if faltando:
-                    sem_tab += [c.id for c in faltando]
-                    completadas += completar_tabulacoes(db, camp, faltando, janelas, ultimos_minutos)
-    except Exception as e:
-        log.exception("falha ao sincronizar com o Argus")
-        status.registrar(chave, False, f"{type(e).__name__}: {e}")
-        return {"ok": False, "erro": str(e), "ligacoes": novos}
+            except Exception as e:  # noqa: BLE001
+                db.rollback()
+                log.exception("falha ao sincronizar a campanha %s com o Argus", camp)
+                erros[camp] = f"{type(e).__name__}: {e}"
+                continue
+            if faltando:
+                sem_tab += [c.id for c in faltando]
+                completadas += completar_tabulacoes(db, camp, faltando, janelas, ultimos_minutos)
+    if erros and len(erros) == len(ids):
+        detalhe = "; ".join(f"campanha {c}: {m}" for c, m in erros.items())
+        status.registrar(chave, False, detalhe[:900])
+        return {"ok": False, "erro": detalhe, "ligacoes": novos}
 
     msg = f"{novos} ligações recebidas (gravações baixadas sob demanda)"
+    if erros:
+        msg += " · com erro: " + "; ".join(f"campanha {c}: {m}" for c, m in erros.items())
     if sem_tab:
         msg += (f" · {len(sem_tab)} sem tabulação no relatório de ligações ({completadas} completadas pelo relatório"
                 f" de tabulações). Campos recebidos: {', '.join(sorted(campos))}")
@@ -126,15 +135,25 @@ def sincronizar_recentes(ultimos_minutos: int = 15, agora_: datetime | None = No
     """
     global _ultimo_ok
     agora_ = agora_ or agora()
-    if _ultimo_ok is None:
-        r = sincronizar(data_inicio=agora_.date(), data_fim=agora_.date(), chave=status.POLLING)
+    longa = True  # pediu mais que a janela normal (primeira busca do dia ou lacuna)
+    if _ultimo_ok is None:  # o dia de hoje, desde 00:00, no formato que o Argus sempre aceitou (últimos N minutos)
+        desde_meia_noite = agora_.hour * 60 + agora_.minute + 5
+        r = sincronizar(ultimos_minutos=max(ultimos_minutos, desde_meia_noite), chave=status.POLLING)
     else:
         lacuna = int((agora_ - _ultimo_ok).total_seconds() // 60) + 5
         if lacuna <= 24 * 60:
+            longa = lacuna > ultimos_minutos
             r = sincronizar(ultimos_minutos=max(ultimos_minutos, lacuna), chave=status.POLLING)
         else:
             ini = max(_ultimo_ok.date(), agora_.date() - timedelta(days=6))
             r = sincronizar(data_inicio=ini, data_fim=agora_.date(), chave=status.POLLING)
+    if not r.get("ok") and longa:
+        # o Argus recusou a busca longa: ao menos as ligações novas continuam entrando (janela normal)
+        normal = sincronizar(ultimos_minutos=ultimos_minutos, chave=status.POLLING)
+        if normal.get("ok"):
+            normal["aviso"] = f"busca longa recusada pelo Argus ({r.get('erro')}); seguiu com os últimos {ultimos_minutos} min"
+            log.warning(normal["aviso"])
+            r = normal
     if r.get("ok"):
         _ultimo_ok = agora_
     return r

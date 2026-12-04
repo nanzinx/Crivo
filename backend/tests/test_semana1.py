@@ -199,7 +199,7 @@ def test_polling_nao_deixa_buraco(monkeypatch):
     monkeypatch.setattr(sincronizador, "_ultimo_ok", None)
     t0 = datetime(2026, 12, 2, 11, 50)
     sincronizador.sincronizar_recentes(15, t0)
-    assert chamadas[-1]["data_inicio"] == t0.date() == chamadas[-1]["data_fim"], "primeira: o dia de hoje inteiro"
+    assert chamadas[-1]["ultimos_minutos"] == 11 * 60 + 50 + 5, "primeira: o dia de hoje inteiro, em últimos minutos"
     sincronizador.sincronizar_recentes(15, t0 + timedelta(minutes=5))
     assert chamadas[-1]["ultimos_minutos"] == 15, "em dia: só a janela normal"
     resposta["ok"] = False  # o Argus caiu por 2 h: a lacuna não avança
@@ -209,3 +209,27 @@ def test_polling_nao_deixa_buraco(monkeypatch):
     assert chamadas[-1]["ultimos_minutos"] == 125, "busca desde a última que deu certo (+5 min de folga)"
     sincronizador.sincronizar_recentes(15, t0 + timedelta(days=3))
     assert chamadas[-1]["data_inicio"] == (t0 + timedelta(hours=2, minutes=5)).date(), "parado mais de 1 dia: por datas"
+
+
+def test_campanha_com_erro_nao_bloqueia_as_outras(client, monkeypatch):
+    """Visto em 02/12/2026: 400 "Parametro(s) inválido(s)" numa campanha parava o polling de todas."""
+    monkeypatch.setattr(argus_client, "campaign_ids", lambda: [7, 8])
+
+    def _lig(camp, *a, **k):
+        if camp == 7:
+            raise argus_client.ArgusError("400 em /apiargus/report/ligacoesdetalhadas: Parametro(s) inválido(s).")
+        return iter([{"idLigacao": 360001, "dataInicioLigacao": "2026-12-02 10:00:00", "tempoLigacao": 12}])
+
+    monkeypatch.setattr(argus_client, "ligacoes_detalhadas", _lig)
+    res = sincronizador.sincronizar(ultimos_minutos=15)
+    assert res["ok"] is True and res["ligacoes"] == 1
+    ev = client.get("/api/v1/saude").json()["eventos"]["argus_sync"]
+    assert ev["ok"] is True and "campanha 7" in ev["detalhe"]
+
+
+def test_periodo_nunca_termina_no_futuro():
+    from datetime import date, datetime
+    from app.models import agora
+    janelas = sincronizador._janelas(date.today(), date.today())
+    assert janelas[-1][1] <= agora().replace(microsecond=0) + __import__("datetime").timedelta(seconds=1)
+    assert janelas[-1][1].microsecond == 0
