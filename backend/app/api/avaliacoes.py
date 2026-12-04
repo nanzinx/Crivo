@@ -385,6 +385,7 @@ class RascunhoIn(BaseModel):
     desfecho: str | None = None
     categoria: str | None = None
     subcategoria: str | None = None
+    outros_descricao: str | None = Field(None, max_length=200)
     pediu_nao_ligar: bool | None = None
     observacao: str | None = None
     feedback_fortes: str | None = None

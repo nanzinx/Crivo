@@ -55,6 +55,8 @@ def init_db(eng: Engine | None = None):
     with Session(eng) as db:
         if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db) | eventos.seed_tipos(db):
             db.commit()
+        from .services import resultados  # resultados criados a partir de "Outros" entram na taxonomia
+        resultados.carregar(db)
 
 
 # --------------------------------------------------------------------------- migrações de dados

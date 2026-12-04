@@ -67,6 +67,7 @@ export type Avaliacao = {
   monitora_nome: string | null;
   categoria: string | null;
   subcategoria: string | null;
+  outros_descricao?: string | null;
   pediu_nao_ligar: boolean;
   nao_avaliavel_motivo: string | null;
   iniciada_em: string | null;
@@ -163,6 +164,7 @@ export type RascunhoIn = Partial<{
   desfecho: Desfecho | null;
   categoria: string | null;
   subcategoria: string | null;
+  outros_descricao?: string | null;
   pediu_nao_ligar: boolean;
   observacao: string | null;
   feedback_fortes: string | null;
@@ -395,6 +397,11 @@ export type HourRow = { hora: number } & Record<string, number>;
 
 export type Taxonomy = Record<string, { label: string; desc: string; subs: Record<string, string> }>;
 
+export type GrupoOutros = { chave: string; rotulo: string; total: number; textos: { texto: string; n: number }[];
+  exemplos: { id: number; texto: string; operador: string | null; data: string | null }[]; ids: number[] };
+export type EstadoOutros = { grupos: GrupoOutros[]; criados: { codigo: string; label: string; conversa: boolean; criado_por: string | null; criado_em: string | null }[];
+  destinos: { codigo: string; label: string }[] };
+
 export type Ignorado = { id: number; nome: string; motivo: string | null; criado_em: string | null; criado_por: string | null };
 export type HorarioOperador = { id: number; nome: string; entrada: string; saida: string | null; atualizado_em: string | null; atualizado_por: string | null };
 
@@ -541,6 +548,7 @@ export type RegraTabulacao = {
   tipo: TipoTabulacao;
   categorias: string[];
   subcategoria: string | null;
+  outros_descricao?: string | null;
   nao_ligar: boolean;
 };
 
@@ -790,6 +798,9 @@ export const api = {
     arquivos.forEach((a) => fd.append("arquivos", a));
     return post<{ arquivos: PontoImportado[] }>("/api/v1/ponto/importar", {}, fd);
   },
+  outros: () => get<EstadoOutros>("/api/v1/config/outros"),
+  aplicarOutros: (b: { ids: number[]; destino?: string; novo?: { label: string; conversa: boolean } }) =>
+    enviarJson<EstadoOutros & { movidas: number; destino: string }>("/api/v1/config/outros/aplicar", "POST", b),
   ignorados: () => get<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados"),
   ignorar: (nome: string, motivo?: string) => enviarJson<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados", "POST", { nome, motivo }),
   voltarConsiderar: (id: number) => enviarJson<{ itens: Ignorado[] }>(`/api/v1/config/operadores-ignorados/${id}`, "DELETE", {}),

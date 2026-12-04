@@ -14,7 +14,7 @@ import { PlayerBar } from "@/components/player/player-bar";
 import { usePlayer } from "@/components/player/player-context";
 import { PAPEIS_SISTEMA } from "@/components/so-para";
 import { api, operadorUrl, type Alerta, type Apontamento, type Papel } from "@/lib/api";
-import { cn, fmtAgo } from "@/lib/utils";
+import { cn, fmtAgo, registrarCategorias } from "@/lib/utils";
 
 type ItemNav = { href: string; label: string; short: string; icon: typeof LayoutDashboard; soDesktop?: boolean; papeis?: Papel[] };
 
@@ -291,6 +291,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { carregando, estado, usuario } = useAuth();
   const naLogin = pathname.startsWith("/login");
   const barrado = !carregando && !!estado?.auth_ativo && !usuario;
+  // resultados criados pelo admin (a partir de "Outros") valem em todas as telas
+  const { data: tax } = useQuery({ queryKey: ["taxonomy"], queryFn: api.taxonomy, staleTime: 5 * 60_000, enabled: !barrado && !naLogin });
+  if (tax) registrarCategorias(tax);
   useEffect(() => {
     if (barrado && !naLogin) router.replace(`/login?voltar=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   }, [barrado, naLogin, router]);

@@ -8,6 +8,7 @@ import { ApontamentosConfig } from "@/components/configuracao/apontamentos";
 import { EquipesConfig } from "@/components/configuracao/equipes";
 import { IgnoradosConfig } from "@/components/configuracao/ignorados";
 import { MetasConfig } from "@/components/configuracao/metas";
+import { OutrosConfig } from "@/components/configuracao/outros";
 import { ParametrosConfig } from "@/components/configuracao/parametros";
 import { ScriptsConfig } from "@/components/configuracao/scripts";
 import { TabulacoesConfig } from "@/components/configuracao/tabulacoes";
@@ -21,6 +22,7 @@ const ABAS = [
   { id: "ignorados", label: "Logins ignorados" },
   { id: "apontamentos", label: "Apontamentos" },
   { id: "tabulacoes", label: "Tabulações" },
+  { id: "outros", label: "Outros" },
   { id: "scripts", label: "Scripts por campanha" },
   { id: "parametros", label: "Parâmetros" },
 ] as const;
@@ -70,6 +72,7 @@ function Conteudo() {
 
       {aba === "metas" && <MetasConfig />}
       {aba === "tabulacoes" && <TabulacoesConfig />}
+      {aba === "outros" && <OutrosConfig />}
       {aba === "apontamentos" && <ApontamentosConfig />}
       {aba === "scripts" && <ScriptsConfig />}
       {aba === "parametros" && <ParametrosConfig />}

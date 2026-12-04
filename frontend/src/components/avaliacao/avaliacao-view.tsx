@@ -84,6 +84,7 @@ type Campos = {
   desfecho: Desfecho | null;
   categoria: string | null;
   subcategoria: string | null;
+  outros_descricao: string;
   pediu_nao_ligar: boolean;
   observacao: string;
   feedback_fortes: string;
@@ -123,6 +124,7 @@ export function AvaliacaoView({
     desfecho: inicial.desfecho,
     categoria: inicial.categoria,
     subcategoria: inicial.subcategoria,
+    outros_descricao: inicial.outros_descricao ?? "",
     pediu_nao_ligar: inicial.pediu_nao_ligar,
     observacao: inicial.observacao ?? "",
     feedback_fortes: inicial.feedback_fortes ?? "",
@@ -168,6 +170,7 @@ export function AvaliacaoView({
   const payload = useCallback(
     () => ({
       ...campos,
+      outros_descricao: campos.categoria === "OUTROS" ? campos.outros_descricao.trim() || null : null,
       observacao: campos.observacao || null,
       feedback_fortes: campos.feedback_fortes || null,
       feedback_melhorar: campos.feedback_melhorar || null,
@@ -483,6 +486,7 @@ export function AvaliacaoView({
   const problemas = [
     !campos.desfecho && "Escolha o desfecho",
     !campos.categoria && "Escolha o resultado da ligação",
+    campos.categoria === "OUTROS" && !campos.outros_descricao.trim() && "Descreva o resultado \"Outros\"",
     calc &&
       calc.pendentes.length > 0 &&
       `${calc.pendentes.length} item(ns) sem marcação`,
@@ -928,6 +932,17 @@ export function AvaliacaoView({
                   </button>
                 ))}
               </div>
+              {campos.categoria === "OUTROS" && (
+                <input
+                  value={campos.outros_descricao}
+                  disabled={leitura}
+                  maxLength={200}
+                  onChange={(e) => setCampo("outros_descricao", e.target.value)}
+                  placeholder="O que foi? Em poucas palavras (ex.: pediu boleto, ligação de cobrança)"
+                  aria-label="Descrição do resultado Outros"
+                  className="mt-2 h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand"
+                />
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 {subs.length > 0 && (
                   <select

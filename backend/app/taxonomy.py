@@ -74,6 +74,23 @@ CATEGORIES: dict[str, dict] = {
 }
 
 
+CATEGORIES["OUTROS"] = {
+    "label": "Outros",
+    "desc": "Nenhum resultado serve: a monitora descreve o que foi; o admin agrupa e cria resultados novos.",
+    "subs": {},
+}
+FIXAS = set(CATEGORIES)  # as do código; as demais vêm do banco (resultados criados a partir de "Outros")
+SEM_DIVERGENCIA = {"INDETERMINADO", "OUTROS"}  # não dá para afirmar que o operador tabulou errado
+
+
+def registrar_extras(extras: list[tuple[str, str]]) -> None:
+    """Põe na taxonomia os resultados criados pelo admin (codigo, rótulo). Chamado ao subir e ao criar um."""
+    for codigo in [c for c in CATEGORIES if c not in FIXAS]:
+        del CATEGORIES[codigo]
+    for codigo, label in extras:
+        CATEGORIES[codigo] = {"label": label, "desc": "Criado a partir de \"Outros\".", "subs": {}}
+
+
 def label_cat(code: str) -> str:
     return CATEGORIES.get(code, {}).get("label", code)
 

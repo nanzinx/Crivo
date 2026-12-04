@@ -102,3 +102,52 @@ def voltar_a_considerar(iid: int, db: Session = Depends(get_db)):
     db.delete(i)
     db.commit()
     return {"itens": _ignorados(db)}
+
+
+# --------------------------------------------------------------------------- "Outros" -> resultados novos
+class NovoResultadoIn(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    conversa: bool = True
+
+
+class AplicarOutrosIn(BaseModel):
+    ids: list[int] = Field(min_length=1)
+    destino: str | None = None  # código de um resultado que já existe
+    novo: NovoResultadoIn | None = None  # ou cria um resultado com este nome
+
+
+def _estado_outros(db: Session) -> dict:
+    from sqlalchemy import select
+    from ..models import ResultadoExtra
+    from ..services import resultados
+    from ..taxonomy import CATEGORIES
+    extras = [{"codigo": e.codigo, "label": e.label, "conversa": bool(e.conversa), "criado_por": e.criado_por,
+               "criado_em": e.criado_em.isoformat() if e.criado_em else None}
+              for e in db.scalars(select(ResultadoExtra).order_by(ResultadoExtra.label))]
+    destinos = [{"codigo": k, "label": v["label"]} for k, v in CATEGORIES.items() if k != "OUTROS"]
+    return {"grupos": resultados.agrupar(db), "criados": extras, "destinos": destinos}
+
+
+@router.get("/outros", dependencies=[Depends(exigir_configuracao)])
+def ver_outros(db: Session = Depends(get_db)):
+    """Ligações avaliadas como "Outros", agrupadas pela descrição, e os resultados já criados a partir delas."""
+    return _estado_outros(db)
+
+
+@router.post("/outros/aplicar", dependencies=[Depends(exigir_configuracao)])
+def aplicar_outros(dados: AplicarOutrosIn, request: Request, db: Session = Depends(get_db)):
+    """Cria um resultado novo (ou usa um existente) e passa para ele as ligações escolhidas."""
+    from ..services import resultados
+    if bool(dados.destino) == bool(dados.novo):
+        raise HTTPException(422, "Escolha um resultado existente ou dê o nome de um novo.")
+    u = getattr(request.state, "usuario", None)
+    try:
+        destino = dados.destino
+        if dados.novo:
+            destino = resultados.criar(db, dados.novo.label, dados.novo.conversa, u.nome if u else None).codigo
+        n = resultados.aplicar(db, dados.ids, destino)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e))
+    db.commit()
+    return {"movidas": n, "destino": destino, **_estado_outros(db)}

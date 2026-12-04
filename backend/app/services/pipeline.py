@@ -7,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..models import Call, ContactIdentity, Tabulacao
-from ..taxonomy import label_cat, label_sub
+from ..taxonomy import SEM_DIVERGENCIA, label_cat, label_sub
 from . import avaliacoes, tabulacoes
 
 log = logging.getLogger("pipeline")
@@ -57,7 +57,7 @@ def comparar(regra: "tabulacoes.Regra", categoria: str, subcategoria: str | None
 
     Devolve (diverge, detalhe, pedido_de_nao_ligar_sem_registro).
     """
-    if categoria == "INDETERMINADO":
+    if categoria in SEM_DIVERGENCIA:  # Indeterminado / Outros: não dá para afirmar que o operador errou
         return False, None, False
     res = label_cat(categoria)
     tab = tab or "(sem texto)"

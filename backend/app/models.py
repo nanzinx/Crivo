@@ -51,6 +51,7 @@ class Call(Base):
     # Resultado da ligação: cópia do que a monitora registrou na avaliação finalizada (avaliacao_id)
     categoria: Mapped[str | None] = mapped_column(String(40), index=True)
     subcategoria: Mapped[str | None] = mapped_column(String(60), index=True)
+    outros_descricao: Mapped[str | None] = mapped_column(String(200))  # resultado "Outros": o que foi
     avaliacao_id: Mapped[int | None] = mapped_column(Integer, index=True)  # avaliação vigente (tabela avaliacoes)
     divergencia_tabulacao: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     divergencia_detalhe: Mapped[str | None] = mapped_column(Text)
@@ -145,6 +146,7 @@ class Avaliacao(Base):
     origem: Mapped[str] = mapped_column(String(20), default="tela")  # tela | importada | migrada
     categoria: Mapped[str | None] = mapped_column(String(40))
     subcategoria: Mapped[str | None] = mapped_column(String(60))
+    outros_descricao: Mapped[str | None] = mapped_column(String(200))  # resultado "Outros": o que foi
     pediu_nao_ligar: Mapped[bool] = mapped_column(Boolean, default=False)
     nao_avaliavel_motivo: Mapped[str | None] = mapped_column(Text)
     iniciada_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
@@ -620,3 +622,16 @@ class OperadorHorario(Base):
     saida: Mapped[str | None] = mapped_column(String(5))  # "14:00"
     atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     atualizado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class ResultadoExtra(Base):
+    """Resultado da ligação criado pelo admin a partir das descrições de "Outros" (entra na taxonomia)."""
+
+    __tablename__ = "resultados_extras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    conversa: Mapped[bool] = mapped_column(Boolean, default=True)  # houve conversa com uma pessoa
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))

@@ -82,6 +82,11 @@ def _colunas() -> list[Col]:
 COLUNAS = _colunas()
 
 
+def atualizar_colunas() -> None:
+    """Resultados novos (criados a partir de "Outros") ganham coluna própria."""
+    COLUNAS[:] = _colunas()
+
+
 class _Metas:
     """Valores vigentes das metas (equipe > global > padrão) lidos do banco uma única vez."""
 

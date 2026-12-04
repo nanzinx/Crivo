@@ -28,7 +28,7 @@ class RegraIn(BaseModel):
 
     @model_validator(mode="after")
     def _validar(self):
-        invalidas = [c for c in self.categorias if c not in CATEGORIES or c == "INDETERMINADO"]
+        invalidas = [c for c in self.categorias if c not in CATEGORIES or c in ("INDETERMINADO", "OUTROS")]
         if invalidas:
             raise ValueError(f"Categorias inválidas: {', '.join(invalidas)}")
         if self.tipo == "resultado" and not self.categorias:
@@ -94,7 +94,7 @@ def listar(db: Session = Depends(get_db)):
         "opcoes": {
             "tipos": tabulacoes.TIPOS,
             "categorias": {k: {"label": v["label"], "subs": v["subs"]} for k, v in CATEGORIES.items()
-                           if k != "INDETERMINADO"},
+                           if k not in ("INDETERMINADO", "OUTROS")},
             "gravidades": pipeline.GRAVIDADES,
         },
     }
