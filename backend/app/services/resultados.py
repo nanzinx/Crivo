@@ -11,7 +11,7 @@ from difflib import SequenceMatcher
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Avaliacao, Call, ResultadoExtra
+from ..models import Avaliacao, Call, ResultadoExtra, SubcategoriaExtra
 from ..taxonomy import CATEGORIES, registrar_extras
 from . import tabulacoes
 
@@ -39,7 +39,8 @@ def carregar(db: Session) -> None:
     """Põe os resultados criados na taxonomia (validação, rótulos, filtros, Desempenho). Chamado ao subir e ao criar."""
     from . import desempenho
     extras = db.scalars(select(ResultadoExtra).order_by(ResultadoExtra.id)).all()
-    registrar_extras([(e.codigo, e.label) for e in extras])
+    subs = db.scalars(select(SubcategoriaExtra).order_by(SubcategoriaExtra.id)).all()
+    registrar_extras([(e.codigo, e.label) for e in extras], [(s.categoria, s.codigo, s.label) for s in subs])
     tabulacoes.CONVERSA |= {e.codigo for e in extras if e.conversa}
     desempenho.atualizar_colunas()
 
@@ -91,7 +92,27 @@ def criar(db: Session, label: str, conversa: bool, autor: str | None) -> Resulta
     return e
 
 
-def aplicar(db: Session, ids: list[int], destino: str) -> int:
+def criar_sub(db: Session, categoria: str, label: str, autor: str | None) -> str:
+    """Nova subcategoria dentro de um resultado. Devolve o código."""
+    label = " ".join(label.split())[:80]
+    if categoria not in CATEGORIES or categoria == "OUTROS":
+        raise ValueError("Resultado inválido para a subcategoria.")
+    if not label:
+        raise ValueError("Dê um nome à subcategoria.")
+    subs = CATEGORIES[categoria]["subs"]
+    if any(v.casefold() == label.casefold() for v in subs.values()):
+        raise ValueError(f"\"{label}\" já existe em {CATEGORIES[categoria]['label']}.")
+    codigo, n = codigo_para(label)[:56], 2
+    while codigo in subs:
+        codigo = f"{codigo_para(label)[:54]}_{n}"
+        n += 1
+    db.add(SubcategoriaExtra(categoria=categoria, codigo=codigo, label=label, criado_por=autor))
+    db.flush()
+    carregar(db)
+    return codigo
+
+
+def aplicar(db: Session, ids: list[int], destino: str, subcategoria: str | None = None) -> int:
     """Passa as ligações "Outros" de `ids` para o resultado `destino` e recalcula a divergência de cada uma."""
     from . import pipeline
     if destino not in CATEGORIES or destino == "OUTROS":
@@ -100,8 +121,8 @@ def aplicar(db: Session, ids: list[int], destino: str) -> int:
     for c in db.scalars(select(Call).where(Call.id.in_(ids), Call.categoria == "OUTROS")):
         a = db.get(Avaliacao, c.avaliacao_id) if c.avaliacao_id else None
         if a is not None:
-            a.categoria, a.subcategoria = destino, None
-        c.categoria, c.subcategoria = destino, None  # a descrição fica guardada (histórico)
+            a.categoria, a.subcategoria = destino, subcategoria
+        c.categoria, c.subcategoria = destino, subcategoria  # a descrição fica guardada (histórico)
         pipeline.atualizar_divergencia(db, c)
         n += 1
     return n

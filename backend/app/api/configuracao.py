@@ -114,6 +114,12 @@ class AplicarOutrosIn(BaseModel):
     ids: list[int] = Field(min_length=1)
     destino: str | None = None  # código de um resultado que já existe
     novo: NovoResultadoIn | None = None  # ou cria um resultado com este nome
+    subcategoria: str | None = Field(None, max_length=80)  # opcional: nova subcategoria (nome) dentro do destino
+
+
+class SubcategoriaIn(BaseModel):
+    categoria: str
+    label: str = Field(min_length=1, max_length=80)
 
 
 def _estado_outros(db: Session) -> dict:
@@ -124,7 +130,8 @@ def _estado_outros(db: Session) -> dict:
     extras = [{"codigo": e.codigo, "label": e.label, "conversa": bool(e.conversa), "criado_por": e.criado_por,
                "criado_em": e.criado_em.isoformat() if e.criado_em else None}
               for e in db.scalars(select(ResultadoExtra).order_by(ResultadoExtra.label))]
-    destinos = [{"codigo": k, "label": v["label"]} for k, v in CATEGORIES.items() if k != "OUTROS"]
+    destinos = [{"codigo": k, "label": v["label"], "subs": [{"codigo": c, "label": l} for c, l in v["subs"].items()]}
+                for k, v in CATEGORIES.items() if k != "OUTROS"]
     return {"grupos": resultados.agrupar(db), "criados": extras, "destinos": destinos}
 
 
@@ -145,9 +152,24 @@ def aplicar_outros(dados: AplicarOutrosIn, request: Request, db: Session = Depen
         destino = dados.destino
         if dados.novo:
             destino = resultados.criar(db, dados.novo.label, dados.novo.conversa, u.nome if u else None).codigo
-        n = resultados.aplicar(db, dados.ids, destino)
+        sub = resultados.criar_sub(db, destino, dados.subcategoria, u.nome if u else None) if dados.subcategoria else None
+        n = resultados.aplicar(db, dados.ids, destino, sub)
     except ValueError as e:
         db.rollback()
         raise HTTPException(422, str(e))
     db.commit()
     return {"movidas": n, "destino": destino, **_estado_outros(db)}
+
+
+@router.post("/subcategorias", dependencies=[Depends(exigir_configuracao)])
+def nova_subcategoria(dados: SubcategoriaIn, request: Request, db: Session = Depends(get_db)):
+    """Cria uma subcategoria dentro de um resultado (aparece na avaliação e nos filtros)."""
+    from ..services import resultados
+    u = getattr(request.state, "usuario", None)
+    try:
+        resultados.criar_sub(db, dados.categoria, dados.label, u.nome if u else None)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e))
+    db.commit()
+    return _estado_outros(db)

@@ -218,20 +218,7 @@ export type SupervisaoLinha = {
   feedback_melhorar: string | null;
   ciencia: Ciencia | null;
 };
-export type EquipeAdmin = {
-  id: number;
-  nome: string;
-  descricao: string | null;
-  ativa: boolean;
-  grupos: string[];
-  supervisores: { id: number; nome: string }[];
-};
-export type Equipes = {
-  grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[];
-  supervisores: { id: number; nome: string; ativo: boolean; grupos: string[]; equipe_ids: number[] }[];
-  equipes: EquipeAdmin[];
-  grupos_sem_equipe: string[];
-};
+export type Equipes = { grupos: { nome: string; ligacoes: number; supervisores_argus?: string[] }[]; supervisores: { id: number; nome: string; ativo: boolean; grupos: string[] }[] };
 export type PontoLinha = {
   operador: string;
   grupo: string | null;
@@ -400,7 +387,7 @@ export type Taxonomy = Record<string, { label: string; desc: string; subs: Recor
 export type GrupoOutros = { chave: string; rotulo: string; total: number; textos: { texto: string; n: number }[];
   exemplos: { id: number; texto: string; operador: string | null; data: string | null }[]; ids: number[] };
 export type EstadoOutros = { grupos: GrupoOutros[]; criados: { codigo: string; label: string; conversa: boolean; criado_por: string | null; criado_em: string | null }[];
-  destinos: { codigo: string; label: string }[] };
+  destinos: { codigo: string; label: string; subs: { codigo: string; label: string }[] }[] };
 
 export type Ignorado = { id: number; nome: string; motivo: string | null; criado_em: string | null; criado_por: string | null };
 export type HorarioOperador = { id: number; nome: string; entrada: string; saida: string | null; atualizado_em: string | null; atualizado_por: string | null };
@@ -465,6 +452,7 @@ export type Saude = {
     };
   };
   alertas: { nivel: "critico" | "atencao"; titulo: string; mensagem: string }[];
+  lentas?: { em: string; rota: string; segundos: number }[];
 };
 
 export type Alerta = {
@@ -584,7 +572,8 @@ async function enviarJson<T>(path: string, method: string, body: unknown): Promi
 export function qs(params: Record<string, unknown> = {}) {
   const u = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && v !== "") u.set(k, String(v));
+    if (Array.isArray(v)) v.filter((x) => x !== undefined && x !== null && x !== "").forEach((x) => u.append(k, String(x)));
+    else if (v !== undefined && v !== null && v !== "") u.set(k, String(v));
   }
   const s = u.toString();
   return s ? `?${s}` : "";
@@ -748,10 +737,11 @@ export const api = {
   scriptVersoes: (modelo?: number | string) => get<ScriptVersaoResumo[]>("/api/v1/scripts/versoes", { modelo }),
   scriptVersao: (id: number) => get<ScriptVersao>(`/api/v1/scripts/versoes/${id}`),
   /** Cria um rascunho do script a partir de um PDF (títulos viram blocos; perguntas e falas viram itens). Só admin. */
-  importarPdfScript: async (modeloId: number, arquivo: File) => {
+  importarPdfScript: async (modeloId: number, arquivo: File, substituir = false) => {
     const fd = new FormData();
     fd.append("arquivo", arquivo);
     fd.append("modelo_id", String(modeloId));
+    fd.append("substituir", String(substituir));
     const r = await fetch("/api/v1/scripts/importar-pdf", { method: "POST", body: fd });
     await verificar(r);
     return (await r.json()) as { versao: ScriptVersao; avisos: string[] };
@@ -769,7 +759,8 @@ export const api = {
   descartarScript: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/scripts/versoes/${id}`, "DELETE", {}),
   parametros: () => get<Record<string, { descricao: string; valor: string }>>("/api/v1/parametros"),
   salvarParametros: (p: Record<string, string>) => enviarJson<Record<string, { descricao: string; valor: string }>>("/api/v1/parametros", "PUT", p),
-  fila: (p: { operador?: string; page?: number }) => get<Fila>("/api/v1/avaliacoes/fila", p),
+  fila: (p: { operador?: string; page?: number; data_inicio?: string; data_fim?: string; ordem?: "antigas" | "recentes" }) =>
+    get<Fila>("/api/v1/avaliacoes/fila", p),
   iniciarAvaliacao: (callId: number) => post<AvaliacaoCompleta>(`/api/v1/calls/${callId}/avaliacao`),
   avaliacao: (id: number) => get<AvaliacaoCompleta>(`/api/v1/avaliacoes/${id}`),
   salvarAvaliacao: (id: number, r: RascunhoIn) => enviarJson<AvaliacaoCompleta>(`/api/v1/avaliacoes/${id}`, "PUT", r),
@@ -782,12 +773,6 @@ export const api = {
     get<{ total: number; page: number; page_size: number; itens: SupervisaoLinha[] }>("/api/v1/supervisao/avaliacoes", f),
   darCiencia: (id: number, devolutiva: string) => enviarJson<Ciencia>(`/api/v1/avaliacoes/${id}/ciencia`, "POST", { devolutiva }),
   equipes: () => get<Equipes>("/api/v1/equipes"),
-  criarEquipe: (e: { nome: string; descricao?: string | null; grupos: string[] }) => enviarJson<EquipeAdmin>("/api/v1/equipes", "POST", e),
-  editarEquipe: (id: number, e: { nome?: string; descricao?: string | null; grupos?: string[]; ativa?: boolean }) =>
-    enviarJson<EquipeAdmin>(`/api/v1/equipes/${id}`, "PATCH", e),
-  excluirEquipe: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/equipes/${id}`, "DELETE", {}),
-  definirEquipesDoSupervisor: (uid: number, equipe_ids: number[]) =>
-    enviarJson<{ id: number; equipe_ids: number[] }>(`/api/v1/usuarios/${uid}/equipes`, "PUT", { equipe_ids }),
   definirGrupos: (uid: number, grupos: string[]) => enviarJson<{ id: number; grupos: string[] }>(`/api/v1/usuarios/${uid}/grupos`, "PUT", { grupos }),
   pontoDatas: () => get<{ data: string; tem_pausas: boolean }[]>("/api/v1/ponto/datas"),
   pontoRelatorio: (p: { data: string; modo: string; grupo?: string }) => get<PontoRelatorio>("/api/v1/ponto/relatorio", p),
@@ -799,7 +784,8 @@ export const api = {
     return post<{ arquivos: PontoImportado[] }>("/api/v1/ponto/importar", {}, fd);
   },
   outros: () => get<EstadoOutros>("/api/v1/config/outros"),
-  aplicarOutros: (b: { ids: number[]; destino?: string; novo?: { label: string; conversa: boolean } }) =>
+  novaSubcategoria: (categoria: string, label: string) => enviarJson<EstadoOutros>("/api/v1/config/subcategorias", "POST", { categoria, label }),
+  aplicarOutros: (b: { ids: number[]; destino?: string; subcategoria?: string; novo?: { label: string; conversa: boolean } }) =>
     enviarJson<EstadoOutros & { movidas: number; destino: string }>("/api/v1/config/outros/aplicar", "POST", b),
   ignorados: () => get<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados"),
   ignorar: (nome: string, motivo?: string) => enviarJson<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados", "POST", { nome, motivo }),
@@ -901,7 +887,7 @@ export async function baixarGravacoesZip(f: Filters, progresso?: (j: ZipJob) => 
 
 export const pontoExportUrl = (p: { data: string; modo: string; grupo?: string }) => `/api/v1/ponto/exportar${qs(p)}`;
 // ---------------------------------------------------------------- painel de desempenho
-export type StatusCelula = "ok" | "atencao" | "ruim" | "sem_dado" | null;
+export type StatusCelula = "ok" | "atencao" | "ruim" | "sem_dado" | "sem_meta" | null;
 export type ColunaDesempenho = {
   chave: string;
   rotulo: string;
@@ -921,7 +907,7 @@ export type Desempenho = {
   linhas: LinhaDesempenho[];
   totais: LinhaDesempenho;
 };
-export type DesempenhoFiltros = { data_inicio?: string; data_fim?: string; grupo?: string; agrupar?: "operador" | "equipe" };
+export type DesempenhoFiltros = { data_inicio?: string; data_fim?: string; grupo?: string[]; agrupar?: "operador" | "equipe" };
 export const desempenho = (f: DesempenhoFiltros) => get<Desempenho>("/api/v1/desempenho", f);
 export const desempenhoXlsxUrl = (f: DesempenhoFiltros) => `/api/v1/desempenho/exportar.xlsx${qs({ ...f, agrupar: undefined })}`;
 

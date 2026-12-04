@@ -197,6 +197,7 @@ def test_polling_nao_deixa_buraco(monkeypatch):
     resposta = {"ok": True}
     monkeypatch.setattr(sincronizador, "sincronizar", lambda **k: (chamadas.append(k), dict(resposta))[1])
     monkeypatch.setattr(sincronizador, "_ultimo_ok", None)
+    monkeypatch.setattr(sincronizador, "recuperar_dias_anteriores", lambda hoje: [])
     t0 = datetime(2026, 12, 2, 11, 50)
     sincronizador.sincronizar_recentes(15, t0)
     assert chamadas[-1]["ultimos_minutos"] == 11 * 60 + 50 + 5, "primeira: o dia de hoje inteiro, em últimos minutos"
@@ -233,3 +234,13 @@ def test_periodo_nunca_termina_no_futuro():
     janelas = sincronizador._janelas(date.today(), date.today())
     assert janelas[-1][1] <= agora().replace(microsecond=0) + __import__("datetime").timedelta(seconds=1)
     assert janelas[-1][1].microsecond == 0
+
+
+def test_ao_subir_recupera_os_dias_anteriores(monkeypatch):
+    """Ontem sem ligações (polling quebrado): ao subir, os últimos 3 dias vêm de novo e os vazios até 7 dias atrás."""
+    from datetime import date, timedelta
+    pedidos = []
+    monkeypatch.setattr(sincronizador, "sincronizar", lambda **k: (pedidos.append(k.get("data_inicio")), {"ok": True})[1])
+    hoje = date(2031, 6, 10)  # sem ligações no banco de teste: todos os 7 dias são buscados
+    feitos = sincronizador.recuperar_dias_anteriores(hoje)
+    assert pedidos == [hoje - timedelta(days=n) for n in range(1, 8)] and len(feitos) == 7

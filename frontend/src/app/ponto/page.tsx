@@ -294,7 +294,7 @@ function Importar() {
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">Importar relatórios do Argus</p>
         <p className="text-xs text-ink-muted">
-          Com o token do Argus configurado, o ponto chega sozinho a cada 30 min. Sem ele, arraste os CSVs de entrada/saída e de pausas; se o dia já existir, substitui.
+          Com o token do Argus configurado, o ponto chega sozinho a cada 10 min. Sem ele, arraste os CSVs de entrada/saída e de pausas; se o dia já existir, substitui.
           {ultima && ` Última: ${ultima.arquivo} (${fmtDateTime(ultima.importado_em)}).`}
         </p>
         {resultado && (

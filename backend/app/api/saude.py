@@ -107,5 +107,6 @@ def saude(db: Session = Depends(get_db)):
         ],
         "aguardando_avaliacao": por_status.get(avaliacoes.PENDENTE_AVALIACAO, 0),
         "audio": bloco_audio,
+        "lentas": status.lentas(),
         "alertas": _alertas(eventos, por_status, fila, now, bloco_audio["downloads"]),
     }

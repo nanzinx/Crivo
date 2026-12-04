@@ -181,3 +181,17 @@ def test_exportar_xlsx_abas_e_formatacao_condicional(client):
     assert any(sq.startswith("E") and any(">" in f for f in fs) for sq, fs in regras.items())  # TMA (coluna E) com meta máxima
     assert any(sq.startswith("I") and any("<" in f for f in fs) for sq, fs in regras.items())  # nota (mínima): regra de "menor que"
     assert wb["Equipes"]["A2"].value == EQ_A and wb["Metas"]["A2"].value
+
+
+def test_operador_virtual_e_login_ignorado_ficam_fora(client):
+    from datetime import date as _d, datetime as _dt
+    from app.models import Call as _C, OperadorIgnorado as _OI
+    with SessionLocal() as db:
+        for i, nome in enumerate(("OPER VIRTUAL 12", "OPERADOR VIRTUAL - DTMF", "SUPERVISORA FORA", "PESSOA REAL")):
+            db.add(_C(id_ligacao=9_190_000 + i, operador_nome=nome, grupo_origem="TIME V", status="pendente_avaliacao",
+                      data_ligacao=_dt(2029, 3, 5, 10), duracao_segundos=60))
+        db.add(_OI(chave="SUPERVISORA FORA", nome="Supervisora Fora"))
+        db.commit()
+    r = client.get("/api/v1/desempenho", params={"data_inicio": "2029-03-05", "data_fim": "2029-03-05", "grupo": ["TIME V", "OUTRO"]})
+    assert r.status_code == 200, r.text
+    assert [l["nome"] for l in r.json()["linhas"]] == ["PESSOA REAL"]

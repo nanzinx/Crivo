@@ -49,3 +49,21 @@ def test_outros_agrupa_cria_resultado_e_recalcula(client):
     assert client.post("/api/v1/config/outros/aplicar", json={"ids": [ids[3]], "novo": {"label": "pediu BOLETO"}}).status_code == 422
     r = client.post("/api/v1/config/outros/aplicar", json={"ids": [ids[3]], "destino": "SEM_INTERESSE"})
     assert r.status_code == 200 and r.json()["movidas"] == 1
+
+
+def test_subcategoria_nova_aparece_na_taxonomia_e_no_aplicar(client):
+    r = client.post("/api/v1/config/subcategorias", json={"categoria": "SEM_INTERESSE", "label": "Já fez com outro banco"})
+    assert r.status_code == 200
+    subs = client.get("/api/v1/taxonomy").json()["SEM_INTERESSE"]["subs"]
+    cod = next(k for k, v in subs.items() if v == "Já fez com outro banco")
+    assert valid("SEM_INTERESSE", cod)
+    assert client.post("/api/v1/config/subcategorias", json={"categoria": "SEM_INTERESSE", "label": "já fez com outro BANCO"}).status_code == 422
+    with SessionLocal() as db:
+        c = _outros(db, "fechou com outro banco")
+        db.commit()
+        cid = c.id
+    r = client.post("/api/v1/config/outros/aplicar", json={"ids": [cid], "destino": "SEM_INTERESSE", "subcategoria": "Portou para outro banco"})
+    assert r.status_code == 200
+    with SessionLocal() as db:
+        c = db.get(Call, cid)
+        assert c.categoria == "SEM_INTERESSE" and CATEGORIES["SEM_INTERESSE"]["subs"][c.subcategoria] == "Portou para outro banco"

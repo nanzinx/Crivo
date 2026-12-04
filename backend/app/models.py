@@ -422,39 +422,6 @@ class SupervisorGrupo(Base):
     grupo: Mapped[str] = mapped_column(String(128))
 
 
-class Equipe(Base):
-    """Equipe criada pelo admin: reúne grupos do Argus e supervisores (L5). Supervisor da equipe vê os grupos dela."""
-
-    __tablename__ = "equipes"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    nome: Mapped[str] = mapped_column(String(128), unique=True)
-    descricao: Mapped[str | None] = mapped_column(String(500))
-    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
-    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
-
-
-class EquipeGrupo(Base):
-    """Grupo do Argus (`calls.grupo_origem`) que pertence a uma equipe. Um grupo fica em no máximo uma equipe."""
-
-    __tablename__ = "equipe_grupos"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
-    grupo: Mapped[str] = mapped_column(String(128), unique=True)
-
-
-class SupervisorEquipe(Base):
-    """Equipes que cada supervisor acompanha (além dos grupos soltos de `SupervisorGrupo`)."""
-
-    __tablename__ = "supervisor_equipes"
-    __table_args__ = (UniqueConstraint("usuario_id", "equipe_id", name="uq_supervisor_equipe"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
-    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
-
-
 class AvaliacaoCiencia(Base):
     """O supervisor tomou ciência da avaliação e registrou a devolutiva dada ao operador (P3: o feedback
     chega ao operador pelo supervisor)."""
@@ -633,5 +600,19 @@ class ResultadoExtra(Base):
     codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     label: Mapped[str] = mapped_column(String(80))
     conversa: Mapped[bool] = mapped_column(Boolean, default=True)  # houve conversa com uma pessoa
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class SubcategoriaExtra(Base):
+    """Subcategoria criada pelo admin dentro de um resultado (fixo ou criado a partir de "Outros")."""
+
+    __tablename__ = "subcategorias_extras"
+    __table_args__ = (UniqueConstraint("categoria", "codigo", name="uq_subcategoria_extra"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    categoria: Mapped[str] = mapped_column(String(40), index=True)
+    codigo: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(80))
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     criado_por: Mapped[str | None] = mapped_column(String(80))

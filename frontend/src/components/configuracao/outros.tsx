@@ -17,12 +17,15 @@ export function OutrosConfig() {
   const [nome, setNome] = useState("");
   const [conversa, setConversa] = useState(true);
   const [destino, setDestino] = useState("");
+  const [subNova, setSubNova] = useState("");
 
   const grupos = data?.grupos ?? [];
   const escolhidos = grupos.filter((g) => sel.has(g.chave));
   const ids = escolhidos.flatMap((g) => g.ids);
   const aplicar = useMutation({
-    mutationFn: () => api.aplicarOutros(modo === "novo" ? { ids, novo: { label: nome.trim(), conversa } } : { ids, destino }),
+    mutationFn: () => api.aplicarOutros(
+        modo === "novo" ? { ids, novo: { label: nome.trim(), conversa } } : { ids, destino, subcategoria: subNova.trim() || undefined },
+      ),
     onSuccess: async (r) => {
       qc.setQueryData(["outros"], r);
       registrarCategorias(await api.taxonomy());
@@ -30,6 +33,7 @@ export function OutrosConfig() {
       toast.success(`${fmtInt(r.movidas)} ligações passaram para “${r.destinos.find((d) => d.codigo === r.destino)?.label ?? r.destino}”`);
       setSel(new Set());
       setNome("");
+      setSubNova("");
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -111,29 +115,101 @@ export function OutrosConfig() {
                 </label>
               </>
             ) : (
-              <label className="min-w-[240px] flex-1">
-                <span className="mb-1 block text-[11px] font-medium text-ink-muted">Resultado</span>
-                <select value={destino} onChange={(e) => setDestino(e.target.value)} className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm">
-                  <option value="">Escolha…</option>
-                  {data?.destinos.map((d) => (
-                    <option key={d.codigo} value={d.codigo}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                <label className="min-w-[220px] flex-1">
+                  <span className="mb-1 block text-[11px] font-medium text-ink-muted">Resultado</span>
+                  <select value={destino} onChange={(e) => setDestino(e.target.value)} className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm">
+                    <option value="">Escolha…</option>
+                    {data?.destinos.map((d) => (
+                      <option key={d.codigo} value={d.codigo}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-[220px] flex-1">
+                  <span className="mb-1 block text-[11px] font-medium text-ink-muted">Subcategoria nova (opcional)</span>
+                  <input
+                    value={subNova}
+                    onChange={(e) => setSubNova(e.target.value)}
+                    maxLength={80}
+                    placeholder={escolhidos[0]?.rotulo ?? "ex.: Portou para outro banco"}
+                    className="h-9 w-full rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand"
+                  />
+                </label>
+              </>
             )}
             <Button variant="primary" size="sm" disabled={!pode} loading={aplicar.isPending} onClick={() => aplicar.mutate()}>
               <Sparkles className="h-3.5 w-3.5" /> Aplicar
             </Button>
           </div>
-          {!!data?.criados.length && (
-            <p className="mt-4 text-[11px] text-ink-muted">
-              Já criados: {data.criados.map((c) => `${c.label}${c.conversa ? "" : " (sem conversa)"}`).join(" · ")}
-            </p>
-          )}
         </Card>
       )}
+
+      {data && <ResultadosESubs destinos={data.destinos} criados={data.criados.map((c) => c.codigo)} />}
     </div>
+  );
+}
+
+/** Todos os resultados com as subcategorias; o admin cria subcategorias novas (aparecem na avaliação e nos filtros). */
+function ResultadosESubs({ destinos, criados }: { destinos: { codigo: string; label: string; subs: { codigo: string; label: string }[] }[]; criados: string[] }) {
+  const qc = useQueryClient();
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const criar = useMutation({
+    mutationFn: () => api.novaSubcategoria(aberta!, nome.trim()),
+    onSuccess: async (r) => {
+      qc.setQueryData(["outros"], r);
+      registrarCategorias(await api.taxonomy());
+      qc.invalidateQueries({ queryKey: ["taxonomy"] });
+      toast.success(`Subcategoria “${nome.trim()}” criada`);
+      setNome("");
+      setAberta(null);
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <Card title="Resultados e subcategorias" subtitle="O que a monitora pode escolher na avaliação. Crie subcategorias novas dentro de qualquer resultado.">
+      <ul className="divide-y divide-line">
+        {destinos.map((d) => (
+          <li key={d.codigo} className="py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <b className="text-sm font-semibold">{d.label}</b>
+              {criados.includes(d.codigo) && <Pill tone="brand">criado por vocês</Pill>}
+              <button onClick={() => (setAberta(aberta === d.codigo ? null : d.codigo), setNome(""))} className="ml-auto text-xs font-medium text-brand-ink hover:underline">
+                + subcategoria
+              </button>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {d.subs.length ? (
+                d.subs.map((s) => (
+                  <span key={s.codigo} className="rounded-md bg-raised px-2 py-0.5 text-[11px] text-ink-2">
+                    {s.label}
+                  </span>
+                ))
+              ) : (
+                <span className="text-[11px] text-ink-muted">Sem subcategorias</span>
+              )}
+            </div>
+            {aberta === d.codigo && (
+              <div className="mt-2 flex gap-2">
+                <input
+                  autoFocus
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && nome.trim() && criar.mutate()}
+                  maxLength={80}
+                  placeholder={`Nova subcategoria em ${d.label}`}
+                  className="h-9 flex-1 rounded-xl border border-line bg-surface px-3 text-sm outline-none focus:border-brand"
+                />
+                <Button size="sm" variant="primary" disabled={!nome.trim()} loading={criar.isPending} onClick={() => criar.mutate()}>
+                  Criar
+                </Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

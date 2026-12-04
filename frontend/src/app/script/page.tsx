@@ -29,6 +29,7 @@ export default function ScriptPage() {
   });
   const [vid, setVid] = useState<number | null>(null);
   const ativa = versoes?.find((v) => v.status === "ativa");
+  const rascunho = versoes?.find((v) => v.status === "rascunho");
   const atual = (vid != null && versoes?.some((x) => x.id === vid) ? vid : null) ?? ativa?.id ?? versoes?.[0]?.id ?? null;
   const { data: v, isLoading } = useQuery({
     queryKey: ["script-versao", atual],
@@ -51,7 +52,7 @@ export default function ScriptPage() {
   });
   const pdfRef = useRef<HTMLInputElement>(null);
   const importar = useMutation({
-    mutationFn: (f: File) => api.importarPdfScript(modelo!.id, f),
+    mutationFn: (f: File) => api.importarPdfScript(modelo!.id, f, !!rascunho),
     onSuccess: (r) => {
       setVid(r.versao.id);
       recarregar();
@@ -78,8 +79,8 @@ export default function ScriptPage() {
             Cada campanha ou grupo pode ter seu script (configure em Configuração › Scripts por campanha). Sem regra, vale o padrão.
           </p>
         </div>
-        {admin && modelo && versoes && !versoes.some((x) => x.status === "rascunho") && (
-          <div className="flex gap-2">
+        {admin && modelo && versoes && (
+          <div className="flex flex-wrap gap-2">
             <input
               ref={pdfRef}
               type="file"
@@ -87,16 +88,24 @@ export default function ScriptPage() {
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) importar.mutate(f);
                 e.target.value = "";
+                if (!f) return;
+                if (rascunho && !window.confirm(`“${modelo.nome}” já tem um rascunho em edição (versão ${rascunho.numero}). Substituir pelo conteúdo do PDF?`)) return;
+                importar.mutate(f);
               }}
             />
-            <Button variant="outline" onClick={() => pdfRef.current?.click()} loading={importar.isPending} title="Lê os títulos e as falas do PDF e cria um rascunho para revisar">
+            <Button variant="outline" onClick={() => pdfRef.current?.click()} loading={importar.isPending} title={`Lê os títulos e as falas do PDF e cria um rascunho de “${modelo.nome}” para revisar`}>
               <FileUp className="h-4 w-4" /> Importar PDF
             </Button>
-            <Button variant="soft" onClick={() => novo.mutate()} loading={novo.isPending}>
-              <FilePlus2 className="h-4 w-4" /> {versoes.length ? "Nova versão" : "Criar primeira versão"}
-            </Button>
+            {rascunho ? (
+              <Button variant="soft" onClick={() => setVid(rascunho.id)} title="Abrir o rascunho em revisão">
+                <Pencil className="h-4 w-4" /> Revisar rascunho (v{rascunho.numero})
+              </Button>
+            ) : (
+              <Button variant="soft" onClick={() => novo.mutate()} loading={novo.isPending}>
+                <FilePlus2 className="h-4 w-4" /> {versoes.length ? "Nova versão" : "Criar primeira versão"}
+              </Button>
+            )}
           </div>
         )}
       </header>

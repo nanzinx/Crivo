@@ -1,7 +1,7 @@
 """Avaliação das ligações pela monitoria: script de vendas versionado, fila, rascunho com trava, finalização."""
 from datetime import date, datetime, time
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -182,7 +182,7 @@ def script_novo_rascunho(request: Request, dados: NovoRascunhoIn | None = None, 
 
 @router.post("/scripts/importar-pdf")
 def script_importar_pdf(request: Request, arquivo: UploadFile = File(...), modelo_id: int = Form(...),
-                        db: Session = Depends(get_db), _u=Depends(so_admin)):
+                        substituir: bool = Form(False), db: Session = Depends(get_db), _u=Depends(so_admin)):
     """Cria um RASCUNHO do modelo a partir de um PDF (leitura por títulos e perguntas, sem IA). A admin revisa e publica."""
     m = _modelo(db, modelo_id)
     dados = arquivo.file.read(script_pdf.LIMITE_BYTES + 1)
@@ -190,7 +190,8 @@ def script_importar_pdf(request: Request, arquivo: UploadFile = File(...), model
         raise HTTPException(413, f"O PDF passa de {script_pdf.LIMITE_BYTES // (1024 * 1024)} MB.")
     u = _usuario(request)
     try:
-        v, avisos = script_pdf.importar(db, m, arquivo.filename or "script.pdf", dados, u.nome if u else "Acesso local")
+        v, avisos = script_pdf.importar(db, m, arquivo.filename or "script.pdf", dados, u.nome if u else "Acesso local",
+                                       substituir=substituir)
     except script_pdf.PdfGrande as e:
         raise HTTPException(413, str(e))
     except (script_pdf.PdfIlegivel, script_pdf.SemConteudo) as e:
@@ -293,7 +294,8 @@ def salvar_parametros(dados: dict[str, str], db: Session = Depends(get_db), _u=D
 # --------------------------------------------------------------------------- fila e avaliação
 @router.get("/avaliacoes/fila")
 def fila(request: Request, operador: str | None = None, data_inicio: date | None = None, data_fim: date | None = None,
-         page: int = 1, page_size: int = 30, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+         page: int = 1, page_size: int = 30, ordem: str = Query("antigas", pattern="^(antigas|recentes)$"),
+         db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
     """Ligações com gravação esperando a monitoria (e rascunhos em andamento), mais antigas primeiro."""
     stmt = select(Call).where(Call.status.in_((avaliacoes.PENDENTE_AVALIACAO, avaliacoes.EM_AVALIACAO)))
     if grupos is not None:
@@ -306,7 +308,9 @@ def fila(request: Request, operador: str | None = None, data_inicio: date | None
         stmt = stmt.where(Call.data_ligacao <= datetime.combine(data_fim, time.max))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     page_size = max(1, min(page_size, 100))
-    calls = db.scalars(stmt.order_by(Call.data_ligacao.asc().nullslast(), Call.id)
+    ordenar = ((Call.data_ligacao.desc().nullslast(), Call.id.desc()) if ordem == "recentes"
+               else (Call.data_ligacao.asc().nullslast(), Call.id))
+    calls = db.scalars(stmt.order_by(*ordenar)
                        .offset((max(page, 1) - 1) * page_size).limit(page_size)).all()
     avs = {a.id: a for a in db.scalars(select(Avaliacao).where(
         Avaliacao.id.in_([c.avaliacao_id for c in calls if c.avaliacao_id] or [-1])))}

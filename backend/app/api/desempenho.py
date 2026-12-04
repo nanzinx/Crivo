@@ -1,7 +1,7 @@
 """Painel de desempenho (L7): tabela estilo planilha por operador ou equipe e a exportação em Excel."""
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ def _periodo(data_inicio: date | None, data_fim: date | None) -> tuple[date, dat
 
 
 @router.get("/desempenho")
-def tabela(data_inicio: date | None = None, data_fim: date | None = None, grupo: str | None = None,
+def tabela(data_inicio: date | None = None, data_fim: date | None = None, grupo: list[str] | None = Query(None),
            agrupar: str = "operador", db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
     """Indicadores por operador (ou por equipe) no período. Todos os perfis logados; o supervisor só vê as equipes dele."""
     if agrupar not in desempenho.AGRUPAMENTOS:
@@ -36,7 +36,7 @@ def tabela(data_inicio: date | None = None, data_fim: date | None = None, grupo:
 
 @router.get("/desempenho/exportar.xlsx")
 def exportar_xlsx(request: Request, data_inicio: date | None = None, data_fim: date | None = None,
-                  grupo: str | None = None, db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
+                  grupo: list[str] | None = Query(None), db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
     """Planilha com a identidade da BenConsig: Resumo, Operadores, Equipes e Metas (legenda)."""
     ini, fim = _periodo(data_inicio, data_fim)
     try:

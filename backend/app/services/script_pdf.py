@@ -329,7 +329,7 @@ class SemConteudo(Exception):
     """O PDF não rendeu nenhum item (vira HTTP 422); a mensagem diz o motivo."""
 
 
-def importar(db, modelo, nome_arquivo: str, dados: bytes, autor: str | None):
+def importar(db, modelo, nome_arquivo: str, dados: bytes, autor: str | None, substituir: bool = False):
     """Lê o PDF e cria um RASCUNHO do modelo com a estrutura reconhecida. Devolve (versão, avisos).
 
     Não publica nada nem guarda o PDF: só o nome, o hash (sha256) e o texto extraído.
@@ -342,9 +342,14 @@ def importar(db, modelo, nome_arquivo: str, dados: bytes, autor: str | None):
     from ..models import ScriptVersao
     from . import script
 
-    if db.scalars(select(ScriptVersao).where(ScriptVersao.status == "rascunho",
-                                             ScriptVersao.modelo_id == modelo.id)).first():
-        raise RascunhoExistente("Este script já tem um rascunho em edição. Publique ou descarte antes de importar o PDF.")
+    rasc = db.scalars(select(ScriptVersao).where(ScriptVersao.status == "rascunho",
+                                                 ScriptVersao.modelo_id == modelo.id)).first()
+    if rasc is not None:
+        if not substituir or script.em_uso(db, rasc.id):
+            raise RascunhoExistente("Este script já tem um rascunho em edição. Publique, descarte ou substitua pelo PDF.")
+        script.substituir_estrutura(db, rasc, rasc.nome, rasc.valor_divergencia, [])
+        db.delete(rasc)  # o PDF substitui o rascunho que estava em edição
+        db.flush()
     linhas = ler_linhas(dados)
     res = estruturar(linhas)
     if not res["secoes"]:

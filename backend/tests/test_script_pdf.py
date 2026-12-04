@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.database import SessionLocal
 from app.main import app
-from app.models import Avaliacao, ScriptItem, ScriptSecao, ScriptVersao, Sessao, SupervisorEquipe, SupervisorGrupo, Usuario
+from app.models import Avaliacao, ScriptItem, ScriptSecao, ScriptVersao, Sessao, SupervisorGrupo, Usuario
 from app.services import script, script_pdf
 from app.services.script_pdf import Linha, estruturar
 from helpers import criar as _criar
@@ -312,7 +312,6 @@ def com_login(monkeypatch):
     with SessionLocal() as db:
         db.query(Sessao).delete()
         db.query(SupervisorGrupo).delete()  # vínculos de supervisores criados por outros testes
-        db.query(SupervisorEquipe).delete()
         db.query(Avaliacao).update({Avaliacao.monitora_id: None})
         db.query(Usuario).delete()
         db.commit()
