@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Coffee, FileSpreadsheet, FileUp, Settings2, Timer, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { HorariosOperadores } from "@/components/ponto/horarios";
 import { useAuth } from "@/components/auth-context";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import Link from "next/link";
@@ -75,7 +76,10 @@ export default function PontoPage() {
       {podeImportar && <Importar />}
 
       {aba === "config" ? (
-        <Configuracao />
+        <div className="space-y-4">
+          <HorariosOperadores />
+          <Configuracao />
+        </div>
       ) : !datas ? (
         <Skeleton className="h-64" />
       ) : !datas.length ? (

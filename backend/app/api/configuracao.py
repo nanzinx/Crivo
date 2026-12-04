@@ -55,3 +55,50 @@ def restaurar_meta(chave: str, grupo: str | None = None, db: Session = Depends(g
     metas.restaurar(db, chave, grupo)
     db.commit()
     return _estado(db)
+
+
+# --------------------------------------------------------------------------- logins desconsiderados
+class IgnoradoIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=160)
+    motivo: str | None = Field(None, max_length=200)
+
+
+def _ignorados(db: Session) -> list[dict]:
+    from sqlalchemy import select
+    from ..models import OperadorIgnorado
+    return [{"id": i.id, "nome": i.nome, "motivo": i.motivo, "criado_em": i.criado_em.isoformat() if i.criado_em else None,
+             "criado_por": i.criado_por} for i in db.scalars(select(OperadorIgnorado).order_by(OperadorIgnorado.nome))]
+
+
+@router.get("/operadores-ignorados")
+def listar_ignorados(db: Session = Depends(get_db)):
+    """Logins desconsiderados (supervisores, testes): somem do ponto, alertas, apontamentos e desempenho."""
+    return {"itens": _ignorados(db)}
+
+
+@router.post("/operadores-ignorados", dependencies=[Depends(exigir_configuracao)])
+def ignorar_operador(dados: IgnoradoIn, request: Request, db: Session = Depends(get_db)):
+    from sqlalchemy import select
+    from ..models import OperadorIgnorado
+    from ..services import ponto
+    k = ponto.chave(dados.nome)
+    if not k:
+        raise HTTPException(422, "Informe o nome do login.")
+    if db.scalar(select(OperadorIgnorado.id).where(OperadorIgnorado.chave == k)):
+        raise HTTPException(409, f"{dados.nome.strip()} já está na lista.")
+    u = getattr(request.state, "usuario", None)
+    db.add(OperadorIgnorado(chave=k, nome=dados.nome.strip(), motivo=(dados.motivo or "").strip() or None,
+                            criado_por=u.nome if u else None))
+    db.commit()
+    return {"itens": _ignorados(db)}
+
+
+@router.delete("/operadores-ignorados/{iid}", dependencies=[Depends(exigir_configuracao)])
+def voltar_a_considerar(iid: int, db: Session = Depends(get_db)):
+    from ..models import OperadorIgnorado
+    i = db.get(OperadorIgnorado, iid)
+    if not i:
+        raise HTTPException(404, "Não encontrado")
+    db.delete(i)
+    db.commit()
+    return {"itens": _ignorados(db)}

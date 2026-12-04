@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { ApontamentosConfig } from "@/components/configuracao/apontamentos";
 import { EquipesConfig } from "@/components/configuracao/equipes";
+import { IgnoradosConfig } from "@/components/configuracao/ignorados";
 import { MetasConfig } from "@/components/configuracao/metas";
 import { ParametrosConfig } from "@/components/configuracao/parametros";
 import { ScriptsConfig } from "@/components/configuracao/scripts";
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 const ABAS = [
   { id: "metas", label: "Metas" },
   { id: "equipes", label: "Equipes" },
+  { id: "ignorados", label: "Logins ignorados" },
   { id: "apontamentos", label: "Apontamentos" },
   { id: "tabulacoes", label: "Tabulações" },
   { id: "scripts", label: "Scripts por campanha" },
@@ -72,6 +74,7 @@ function Conteudo() {
       {aba === "scripts" && <ScriptsConfig />}
       {aba === "parametros" && <ParametrosConfig />}
       {aba === "equipes" && <EquipesConfig />}
+      {aba === "ignorados" && <IgnoradosConfig />}
     </div>
   );
 }

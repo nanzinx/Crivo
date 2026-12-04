@@ -395,6 +395,9 @@ export type HourRow = { hora: number } & Record<string, number>;
 
 export type Taxonomy = Record<string, { label: string; desc: string; subs: Record<string, string> }>;
 
+export type Ignorado = { id: number; nome: string; motivo: string | null; criado_em: string | null; criado_por: string | null };
+export type HorarioOperador = { id: number; nome: string; entrada: string; saida: string | null; atualizado_em: string | null; atualizado_por: string | null };
+
 export type FilterOptions = {
   operadores: { nome: string; total: number }[];
   grupos?: { nome: string; total: number }[];
@@ -787,6 +790,13 @@ export const api = {
     arquivos.forEach((a) => fd.append("arquivos", a));
     return post<{ arquivos: PontoImportado[] }>("/api/v1/ponto/importar", {}, fd);
   },
+  ignorados: () => get<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados"),
+  ignorar: (nome: string, motivo?: string) => enviarJson<{ itens: Ignorado[] }>("/api/v1/config/operadores-ignorados", "POST", { nome, motivo }),
+  voltarConsiderar: (id: number) => enviarJson<{ itens: Ignorado[] }>(`/api/v1/config/operadores-ignorados/${id}`, "DELETE", {}),
+  horarios: () => get<{ itens: HorarioOperador[] }>("/api/v1/ponto/horarios"),
+  salvarHorario: (h: { nome: string; entrada: string; saida?: string | null }) => enviarJson<{ itens: HorarioOperador[] }>("/api/v1/ponto/horarios", "PUT", h),
+  removerHorario: (id: number) => enviarJson<{ itens: HorarioOperador[] }>(`/api/v1/ponto/horarios/${id}`, "DELETE", {}),
+  operadoresDoPonto: () => get<{ itens: string[] }>("/api/v1/ponto/operadores"),
   pontoConfig: () => get<PontoConfig>("/api/v1/ponto/config"),
   salvarPontoConfig: (c: Partial<Omit<PontoConfig, "grupos">> & { grupos?: Omit<PontoConfig["grupos"][number], "operadores">[] }) =>
     enviarJson<PontoConfig>("/api/v1/ponto/config", "PUT", c),

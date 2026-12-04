@@ -268,10 +268,11 @@ def coletar(db: Session, ini: date, fim: date, escopo: list[str] | None = None, 
     ini_dt = datetime.combine(ini, time.min)
     fim_dt = datetime.combine(fim + timedelta(days=1), time.min)
     ops: dict[str, Acc] = {}
+    fora = ponto.ignorados(db)
 
     def acc(nome: str | None) -> Acc | None:
         k = chave(nome)
-        if not k:
+        if not k or k in fora:
             return None
         a = ops.get(k)
         if a is None:

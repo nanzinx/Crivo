@@ -593,3 +593,30 @@ class OperadorEvento(Base):
     anulado_motivo: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (Index("ix_operador_eventos_op_data", "operador_chave", "data"),)
+
+
+class OperadorIgnorado(Base):
+    """Login desconsiderado (supervisor, teste, administrativo): some do ponto, alertas, apontamentos e desempenho."""
+
+    __tablename__ = "operadores_ignorados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(160), unique=True, index=True)  # ponto.chave(nome)
+    nome: Mapped[str] = mapped_column(String(160))
+    motivo: Mapped[str | None] = mapped_column(String(200))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class OperadorHorario(Base):
+    """Horário próprio do operador (segunda a sexta). Sem ele, vale o horário da equipe (PontoGrupo)."""
+
+    __tablename__ = "operadores_horarios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(160), unique=True, index=True)  # ponto.chave(nome)
+    nome: Mapped[str] = mapped_column(String(160))
+    entrada: Mapped[str] = mapped_column(String(5))  # "08:00"
+    saida: Mapped[str | None] = mapped_column(String(5))  # "14:00"
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_por: Mapped[str | None] = mapped_column(String(80))
