@@ -1,9 +1,11 @@
 import asyncio
+import time
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from . import worker
 from .api import (auth, avaliacoes, calls, configuracao, desempenho, eventos, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
@@ -148,6 +150,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="BenCrivo", description="BenCrivo (BenConsig): monitoria de qualidade das ligações, tabulação do Argus × monitoria humana",
               version="0.4.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(GZipMiddleware, minimum_size=1024)  # JSON das listas e do Desempenho chega bem menor (ngrok)
+
+
+@app.middleware("http")
+async def _tempo(request: Request, call_next):
+    """Mede cada requisição; as lentas (> 2 s) ficam na Saúde do sistema para achar o gargalo."""
+    t0 = time.perf_counter()
+    resposta = await call_next(request)
+    seg = time.perf_counter() - t0
+    if seg > 2 and request.url.path.startswith("/api/"):
+        from .services import status as _status
+        _status.lenta(request.method, request.url.path, seg)
+        log.warning("requisição lenta: %s %s %.1fs", request.method, request.url.path, seg)
+    return resposta
 protegido = [Depends(auth.exigir_login)]  # o webhook do Argus usa segredo próprio; /health fica aberto
 so_sistema = [*protegido, Depends(auth.exigir_sistema)]  # alertas, relatórios e saúde: admin e leitura
 app.include_router(auth.router)

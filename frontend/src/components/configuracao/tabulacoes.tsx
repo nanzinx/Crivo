@@ -355,7 +355,7 @@ function Editor({ t, opcoes }: { t: Tabulacao; opcoes: TabulacoesResp["opcoes"] 
               Resultados da monitoria que confirmam esta tabulação
             </div>
             <div className="flex flex-wrap gap-2">
-              {CATEGORIAS.filter((c) => c !== "INDETERMINADO").map((c) => {
+              {CATEGORIAS.filter((c) => c !== "INDETERMINADO" && c !== "OUTROS").map((c) => {
                 const on = r.categorias.includes(c);
                 return (
                   <button

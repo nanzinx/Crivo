@@ -5,8 +5,9 @@ import { Settings2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { ApontamentosConfig } from "@/components/configuracao/apontamentos";
-import { EquipesConfig } from "@/components/configuracao/equipes";
+import { IgnoradosConfig } from "@/components/configuracao/ignorados";
 import { MetasConfig } from "@/components/configuracao/metas";
+import { OutrosConfig } from "@/components/configuracao/outros";
 import { ParametrosConfig } from "@/components/configuracao/parametros";
 import { ScriptsConfig } from "@/components/configuracao/scripts";
 import { TabulacoesConfig } from "@/components/configuracao/tabulacoes";
@@ -16,9 +17,10 @@ import { cn } from "@/lib/utils";
 
 const ABAS = [
   { id: "metas", label: "Metas" },
-  { id: "equipes", label: "Equipes" },
+  { id: "ignorados", label: "Logins ignorados" },
   { id: "apontamentos", label: "Apontamentos" },
   { id: "tabulacoes", label: "Tabulações" },
+  { id: "outros", label: "Resultados e Outros" },
   { id: "scripts", label: "Scripts por campanha" },
   { id: "parametros", label: "Parâmetros" },
 ] as const;
@@ -68,10 +70,11 @@ function Conteudo() {
 
       {aba === "metas" && <MetasConfig />}
       {aba === "tabulacoes" && <TabulacoesConfig />}
+      {aba === "outros" && <OutrosConfig />}
       {aba === "apontamentos" && <ApontamentosConfig />}
       {aba === "scripts" && <ScriptsConfig />}
       {aba === "parametros" && <ParametrosConfig />}
-      {aba === "equipes" && <EquipesConfig />}
+      {aba === "ignorados" && <IgnoradosConfig />}
     </div>
   );
 }

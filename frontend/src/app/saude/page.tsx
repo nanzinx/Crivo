@@ -85,6 +85,20 @@ function SaudeConteudo() {
 
           {data.audio && <DownloadSobDemanda a={data.audio} />}
 
+          {!!data.lentas?.length && (
+            <Card title="Requisições lentas" subtitle="Telas que demoraram mais de 2 s para responder desde que o servidor subiu (as mais recentes primeiro)">
+              <ul className="divide-y divide-line text-xs">
+                {data.lentas.map((l, i) => (
+                  <li key={i} className="grid grid-cols-[130px_1fr_auto] gap-3 py-2">
+                    <span className="num text-ink-muted">{fmtDateTime(l.em)}</span>
+                    <span className="truncate font-mono text-ink-2">{l.rota}</span>
+                    <span className={cn("num font-medium", l.segundos > 8 ? "text-critical" : "text-warn")}>{l.segundos.toLocaleString("pt-BR")} s</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
           <Card title="Erros recentes" subtitle="Ligações que falharam — reprocesse após corrigir a causa">
             {data.erros_recentes.length === 0 ? (
               <Empty icon={<CheckCircle2 className="h-5 w-5 text-good" />} title="Nenhuma ligação com erro" />

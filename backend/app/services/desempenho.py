@@ -11,6 +11,7 @@ Regras de cálculo (as mesmas dos alertas e da tela de supervisão):
 - nota, falha crítica e venda vêm das avaliações do script finalizadas (data da ligação);
 - ponto vem de `ponto.relatorio` dia a dia (atraso, TMP e almoço); operador sem ponto no período fica "sem dado".
 """
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -80,6 +81,11 @@ def _colunas() -> list[Col]:
 
 
 COLUNAS = _colunas()
+
+
+def atualizar_colunas() -> None:
+    """Resultados novos (criados a partir de "Outros") ganham coluna própria."""
+    COLUNAS[:] = _colunas()
 
 
 class _Metas:
@@ -233,6 +239,8 @@ def limiares(col: Col, meta: float | None) -> tuple[str, float, float] | None:
 
 
 # --------------------------------------------------------------------------- coleta
+VIRTUAL = re.compile(r"\bVIRTUAL\b")  # "OPER VIRTUAL 12", "OPERADOR VIRTUAL - DTMF"
+
 def validar_periodo(ini: date, fim: date) -> None:
     if fim < ini:
         raise PeriodoInvalido("A data final não pode ser anterior à inicial.")
@@ -240,10 +248,11 @@ def validar_periodo(ini: date, fim: date) -> None:
         raise PeriodoInvalido(f"Período máximo de {PERIODO_MAX_DIAS} dias.")
 
 
-def grupos_efetivos(escopo: list[str] | None, grupo: str | None, mapa: dict[str, str]) -> list[str] | None:
-    """Escopo do usuário (None = tudo) restringido pelo filtro `grupo`, que pode ser um grupo do Argus ou o nome de uma equipe."""
-    if grupo:
-        pedidos = {g for g, eq in mapa.items() if g == grupo or eq == grupo} | {grupo}
+def grupos_efetivos(escopo: list[str] | None, grupo: str | list[str] | None, mapa: dict[str, str]) -> list[str] | None:
+    """Escopo do usuário (None = tudo) restringido pelo filtro `grupo` (um ou vários: grupos do Argus ou equipes)."""
+    escolhidos = [g for g in ([grupo] if isinstance(grupo, str) else (grupo or [])) if g]
+    if escolhidos:
+        pedidos = {g for g, eq in mapa.items() if g in escolhidos or eq in escolhidos} | set(escolhidos)
         return sorted(pedidos if escopo is None else pedidos & set(escopo))
     return None if escopo is None else sorted(escopo)
 
@@ -254,24 +263,26 @@ class Dados:
     fim: date
     grupos: list[str] | None
     escopo: list[str] | None
-    grupo_filtro: str | None
+    grupo_filtro: str | list[str] | None
     operadores: dict[str, Acc]
     mapa: dict[str, str]
     m: _Metas
 
 
-def coletar(db: Session, ini: date, fim: date, escopo: list[str] | None = None, grupo: str | None = None) -> Dados:
+def coletar(db: Session, ini: date, fim: date, escopo: list[str] | None = None,
+            grupo: str | list[str] | None = None) -> Dados:
     validar_periodo(ini, fim)
-    mapa = equipes.mapa_grupo_equipe(db)
+    mapa: dict[str, str] = {}  # a equipe é o próprio grupo do Argus
     grupos = grupos_efetivos(escopo, grupo, mapa)
     m = _Metas(db)
     ini_dt = datetime.combine(ini, time.min)
     fim_dt = datetime.combine(fim + timedelta(days=1), time.min)
     ops: dict[str, Acc] = {}
+    fora = ponto.ignorados(db)
 
     def acc(nome: str | None) -> Acc | None:
         k = chave(nome)
-        if not k:
+        if not k or k in fora or VIRTUAL.search(k):  # operador virtual (URA/discador) não é gente
             return None
         a = ops.get(k)
         if a is None:
@@ -318,7 +329,8 @@ def coletar(db: Session, ini: date, fim: date, escopo: list[str] | None = None, 
         if chave(nome):
             dias.setdefault(chave(nome), set()).add(str(d))
     for k, ds in dias.items():
-        ops[k].dias = len(ds)
+        if k in ops:  # virtual / login desconsiderado não entra
+            ops[k].dias = len(ds)
     cat_stmt = (select(Call.operador_nome, Call.categoria, func.count(Call.id))
                 .where(*janela, avaliada, Call.categoria.is_not(None)).group_by(Call.operador_nome, Call.categoria))
     for nome, cat, n in db.execute(restringe(cat_stmt, Call.grupo_origem)).all():
@@ -348,6 +360,8 @@ def coletar(db: Session, ini: date, fim: date, escopo: list[str] | None = None, 
     for k, e in eventos.contagem_por_origem(db, ini, fim, grupos).items():
         a = ops.get(k)
         if a is None:
+            if k in fora or VIRTUAL.search(k):
+                continue
             a = ops[k] = Acc(nome=nomes_ev.get(k) or k, operadores=1)
         a.manuais, a.auto, a.criticos = e["manual"], e["automatico"], e["critico"]
 
@@ -435,7 +449,7 @@ def montar(d: Dados, agrupar: str = "operador") -> dict:
 
 
 def tabela(db: Session, ini: date, fim: date, grupos: list[str] | None = None, agrupar: str = "operador",
-           grupo: str | None = None) -> dict:
+           grupo: str | list[str] | None = None) -> dict:
     """Tabela do painel. `grupos` = escopo do usuário (None = tudo); `grupo` = filtro de equipe/grupo escolhido na tela."""
     if agrupar not in AGRUPAMENTOS:
         raise ValueError("agrupar deve ser 'operador' ou 'equipe'.")

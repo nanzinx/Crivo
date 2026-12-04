@@ -326,7 +326,7 @@ def desempenho(db, dados: "desemp.Dados", autor: str | None) -> bytes:
         ("% mudas", v("mudas"), PCT), ("Apontamentos críticos", v("apont_criticos"), INTEIRO),
     ])
     p.filtros([("De", dados.ini.strftime("%d/%m/%Y")), ("Até", dados.fim.strftime("%d/%m/%Y"))]
-              + ([("Equipe", dados.grupo_filtro)] if dados.grupo_filtro else []))
+              + ([("Equipe", dados.grupo_filtro if isinstance(dados.grupo_filtro, str) else ", ".join(dados.grupo_filtro))] if dados.grupo_filtro else []))
     p.nota("Vermelho: fora da meta e da faixa de atenção · âmbar: acima do limite, dentro da faixa de atenção. "
            "Cada operador é comparado com a meta da própria equipe (aba Metas).")
     leg = ("Vermelho: fora da meta · âmbar: atenção (perto da meta) · sem cor: dentro da meta ou sem meta. "

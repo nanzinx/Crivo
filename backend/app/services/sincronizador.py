@@ -154,6 +154,33 @@ def sincronizar_recentes(ultimos_minutos: int = 15, agora_: datetime | None = No
             normal["aviso"] = f"busca longa recusada pelo Argus ({r.get('erro')}); seguiu com os últimos {ultimos_minutos} min"
             log.warning(normal["aviso"])
             r = normal
+    primeira = _ultimo_ok is None
     if r.get("ok"):
         _ultimo_ok = agora_
+        if primeira:
+            r["dias_recuperados"] = recuperar_dias_anteriores(agora_.date())
     return r
+
+
+def recuperar_dias_anteriores(hoje: date, inteiros: int = 3, ate: int = 7) -> list[str]:
+    """Ao subir: os últimos `inteiros` dias de novo (o servidor pode ter perdido parte deles) e, até `ate` dias atrás,
+    os dias sem nenhuma ligação. Gravar a mesma ligação de novo não duplica (upsert)."""
+    from sqlalchemy import func, select
+
+    from ..models import Call
+    feitos = []
+    for n in range(1, ate + 1):
+        dia = hoje - timedelta(days=n)
+        if n > inteiros:
+            with SessionLocal() as db:
+                tem = db.scalar(select(func.count(Call.id)).where(
+                    Call.data_ligacao >= datetime.combine(dia, time.min),
+                    Call.data_ligacao < datetime.combine(dia + timedelta(days=1), time.min), Call.origem == "argus"))
+            if tem:
+                continue
+        res = sincronizar(data_inicio=dia, data_fim=dia, chave=status.SYNC_MANUAL)
+        if res.get("ok"):
+            feitos.append(dia.isoformat())
+        else:
+            log.warning("não deu para recuperar %s: %s", dia, res.get("erro"))
+    return feitos

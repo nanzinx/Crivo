@@ -12,6 +12,18 @@ _db_url = settings.resolved_database_url
 # SQLite: várias threads (API, fila de downloads, .zip) escrevem ao mesmo tempo; espera até 15 s pelo lock
 _args = {"check_same_thread": False, "timeout": 15} if _db_url.startswith("sqlite") else {}
 engine = create_engine(_db_url, connect_args=_args, future=True)
+
+if _db_url.startswith("sqlite"):
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_rapido(conn, _):  # pragma: no cover - depende do driver
+        """WAL: quem lê não espera quem grava (polling, ponto, alertas). Sem isso, as telas travavam até 15 s."""
+        cur = conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=15000")
+        cur.close()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
@@ -55,6 +67,8 @@ def init_db(eng: Engine | None = None):
     with Session(eng) as db:
         if (script.seed_se_vazio(db) is not None) | ponto.seed_se_vazio(db) | eventos.seed_tipos(db):
             db.commit()
+        from .services import resultados  # resultados criados a partir de "Outros" entram na taxonomia
+        resultados.carregar(db)
 
 
 # --------------------------------------------------------------------------- migrações de dados

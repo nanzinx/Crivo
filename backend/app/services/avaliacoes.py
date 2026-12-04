@@ -88,6 +88,7 @@ def _aplicar_na_ligacao(db: Session, call: Call, a: Avaliacao) -> None:
         call.status = EM_AVALIACAO
     vale = a.status == "finalizada"
     call.categoria, call.subcategoria = (a.categoria, a.subcategoria) if vale else (None, None)
+    call.outros_descricao = (a.outros_descricao or None) if vale and a.categoria == "OUTROS" else None
     call.pediu_nao_ligar = bool(a.pediu_nao_ligar) if vale else False
     call.taxonomia_versao = TAXONOMIA_VERSAO
     call.conflito_identidade, call.ligacao_referencia_id = False, None
@@ -222,8 +223,8 @@ def salvar(db: Session, a: Avaliacao, usuario: Usuario | None, dados: dict) -> A
     """Autosave do rascunho. Renova a trava. `itens` e `marcas`, quando vêm, substituem os anteriores."""
     _exigir_rascunho_meu(a, usuario)
     _pegar_trava(db, a, usuario)
-    for campo in ("desfecho", "categoria", "subcategoria", "pediu_nao_ligar", "observacao", "feedback_fortes",
-                  "feedback_melhorar"):
+    for campo in ("desfecho", "categoria", "subcategoria", "outros_descricao", "pediu_nao_ligar", "observacao",
+                  "feedback_fortes", "feedback_melhorar"):
         if campo in dados:
             setattr(a, campo, dados[campo])
     if "itens" in dados:
@@ -314,6 +315,8 @@ def finalizar(db: Session, a: Avaliacao, usuario: Usuario | None) -> Avaliacao:
         problemas.append("Escolha o desfecho da ligação (venda, recusa, outro ou sem conversa).")
     if not a.categoria or not valid(a.categoria, a.subcategoria):
         problemas.append("Escolha o resultado da ligação (categoria).")
+    elif a.categoria == "OUTROS" and not (a.outros_descricao or "").strip():
+        problemas.append("Resultado \"Outros\": descreva em poucas palavras o que aconteceu.")
     if calc["pendentes"]:
         problemas.append(f"Faltam {len(calc['pendentes'])} item(ns) do script para marcar.")
     if calc["sem_comentario"]:
@@ -454,7 +457,7 @@ def serializar(a: Avaliacao | None) -> dict | None:
         return None
     iso = lambda d: d.isoformat() if d else None  # noqa: E731
     return {"id": a.id, "status": a.status, "origem": a.origem, "monitora_id": a.monitora_id,
-            "monitora_nome": a.monitora_nome, "categoria": a.categoria, "subcategoria": a.subcategoria,
+            "monitora_nome": a.monitora_nome, "categoria": a.categoria, "subcategoria": a.subcategoria, "outros_descricao": a.outros_descricao,
             "pediu_nao_ligar": bool(a.pediu_nao_ligar), "nao_avaliavel_motivo": a.nao_avaliavel_motivo,
             "iniciada_em": iso(a.iniciada_em), "finalizada_em": iso(a.finalizada_em),
             "script_versao_id": a.script_versao_id, "desfecho": a.desfecho, "nota": a.nota,

@@ -4,14 +4,16 @@ import { twMerge } from "tailwind-merge";
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
 // ---------------------------------------------------------------- categorias
-export const CATEGORIAS = [
+// Fixas do código + as criadas pelo admin a partir de "Outros" (entram por registrarCategorias, vindas de /taxonomy).
+export const CATEGORIAS: string[] = [
   "EM_NEGOCIACAO",
   "NAO_E_O_CLIENTE",
   "SEM_INTERESSE",
   "LIGACAO_MUDA",
   "CAIXA_POSTAL",
   "INDETERMINADO",
-] as const;
+  "OUTROS",
+];
 
 export const CAT_LABEL: Record<string, string> = {
   EM_NEGOCIACAO: "Em negociação",
@@ -20,12 +22,21 @@ export const CAT_LABEL: Record<string, string> = {
   LIGACAO_MUDA: "Ligação muda",
   CAIXA_POSTAL: "Caixa postal",
   INDETERMINADO: "Indeterminado",
+  OUTROS: "Outros",
   PENDENTE: "Pendente",
   MUDA_OU_CAIXA: "Muda ou caixa postal",
   NAO_TABULADO: "Não tabulado",
   OUTRO: "Outra tabulação",
   VARIAS: "Várias categorias",
 };
+
+/** Resultados criados pelo admin (a partir de "Outros") passam a valer em todas as telas: rótulo e lista. */
+export function registrarCategorias(tax: Record<string, { label: string }>) {
+  for (const [k, v] of Object.entries(tax)) {
+    if (!CAT_LABEL[k] || !CATEGORIAS.includes(k)) CAT_LABEL[k] = v.label;
+    if (!CATEGORIAS.includes(k)) CATEGORIAS.splice(CATEGORIAS.indexOf("OUTROS"), 0, k); // antes de "Outros"
+  }
+}
 
 export const GRAV_LABEL: Record<string, string> = { alta: "Alta", media: "Média", baixa: "Baixa" };
 

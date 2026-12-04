@@ -55,3 +55,19 @@ def todos(db: Session) -> dict[str, dict]:
         }
         for r in db.query(SystemStatus).all()
     }
+
+
+# --------------------------------------------------------------------------- requisições lentas (em memória)
+from collections import deque  # noqa: E402
+from datetime import datetime as _dt  # noqa: E402
+
+_LENTAS: deque = deque(maxlen=30)
+
+
+def lenta(metodo: str, caminho: str, segundos: float) -> None:
+    _LENTAS.appendleft({"em": _dt.now().isoformat(timespec="seconds"), "rota": f"{metodo} {caminho}",
+                        "segundos": round(segundos, 1)})
+
+
+def lentas() -> list[dict]:
+    return list(_LENTAS)

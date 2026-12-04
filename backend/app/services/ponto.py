@@ -288,12 +288,27 @@ def _pausas_conta(db: Session) -> dict[str, bool]:
     return {p.descricao.casefold(): bool(p.conta) for p in db.scalars(select(PontoPausaConfig))}
 
 
-def minutos_atraso(cfg: PontoGrupo | None, entrada_seg: int | None) -> int:
+def ignorados(db: Session) -> set[str]:
+    """Chaves dos logins desconsiderados (Configuração › Logins ignorados)."""
+    from ..models import OperadorIgnorado
+    return set(db.scalars(select(OperadorIgnorado.chave)))
+
+
+def horarios(db: Session) -> dict[str, "OperadorHorario"]:
+    from ..models import OperadorHorario
+    return {h.chave: h for h in db.scalars(select(OperadorHorario))}
+
+
+DIAS_UTEIS = range(0, 5)  # a operação trabalha de segunda a sexta: atraso e falta só nesses dias
+
+
+def minutos_atraso(cfg: PontoGrupo | None, entrada_seg: int | None, entrada_propria: str | None = None) -> int:
     """MinutosAtraso: turno previsto mais próximo; só acima da tolerância; Round bancário em minutos."""
-    if entrada_seg is None or cfg is None:
+    if entrada_seg is None or (cfg is None and not entrada_propria):
         return 0
     melhor = None
-    for txt in (cfg.entrada_prevista or "").replace(",", ";").split(";"):
+    previstas = entrada_propria if entrada_propria else (cfg.entrada_prevista or "")
+    for txt in previstas.replace(",", ";").split(";"):
         h = hora_seg(txt)
         if h is None:
             continue
@@ -303,7 +318,8 @@ def minutos_atraso(cfg: PontoGrupo | None, entrada_seg: int | None) -> int:
     if melhor is None:
         return 0
     minutos = melhor / 60
-    return int(round(minutos)) if minutos > (cfg.tolerancia_min or 0) + 0.0001 else 0
+    tolerancia = (cfg.tolerancia_min if cfg is not None else 10) or 0
+    return int(round(minutos)) if minutos > tolerancia + 0.0001 else 0
 
 
 # --------------------------------------------------------------------------- relatório (MontarRelatorio)
@@ -339,10 +355,12 @@ def relatorio(db: Session, dia: date, completo: bool = True, grupos_visiveis: li
     ignorar = parametro(db, "ponto_ignorar").strip().upper()
     almoco = parametro(db, "ponto_almoco").strip().upper()
 
+    fora = ignorados(db)
+    proprios = horarios(db)
     ops: dict[str, Linha] = {}
     for j in db.scalars(select(PontoJornada).where(PontoJornada.data == dia).order_by(PontoJornada.id)):
         nome, grupo = j.operador.strip(), (j.grupo or "").strip()
-        if not nome or (ignorar and ignorar in nome.upper()):
+        if not nome or (ignorar and ignorar in nome.upper()) or chave(nome) in fora:
             continue
         cfg = grupos.get(grupo.casefold())
         if cfg is not None and not cfg.incluir:
@@ -383,7 +401,9 @@ def relatorio(db: Session, dia: date, completo: bool = True, grupos_visiveis: li
         # o Argus manda 00:00 quando o operador ainda não saiu (ou não registrou a saída): não é saída de verdade
         if v.saida is not None and v.entrada is not None and v.saida <= v.entrada:
             v.saida = None
-        v.atraso_min = minutos_atraso(grupos.get((v.grupo or "").casefold()), v.entrada)
+        h = proprios.get(chave(v.operador))
+        v.atraso_min = (minutos_atraso(grupos.get((v.grupo or "").casefold()), v.entrada, h.entrada if h else None)
+                        if dia.weekday() in DIAS_UTEIS else 0)
     linhas = sorted(ops.values(), key=lambda v: (_sem_acento(v.operador).casefold(), v.operador.casefold()))
     if grupos_visiveis is not None:
         linhas = [v for v in linhas if v.grupo in grupos_visiveis]

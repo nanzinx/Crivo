@@ -4,20 +4,46 @@ import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowRight, ClipboardCheck, Lock, ScrollText, Target } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { useAuth } from "@/components/auth-context";
 import { Paginacao } from "@/components/ui/paginacao";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
-import { cn, fmtDateTime, fmtDur, fmtInt } from "@/lib/utils";
+import { cn, fmtDateTime, fmtDur, fmtInt, isoDate } from "@/lib/utils";
+
+const dias = (n: number) => isoDate(new Date(Date.now() - n * 864e5));
+const PERIODOS: { id: string; label: string; ini?: () => string; fim?: () => string }[] = [
+  { id: "hoje", label: "Hoje", ini: () => dias(0), fim: () => dias(0) },
+  { id: "ontem", label: "Ontem", ini: () => dias(1), fim: () => dias(1) },
+  { id: "7d", label: "Últimos 7 dias", ini: () => dias(6), fim: () => dias(0) },
+  { id: "30d", label: "Últimos 30 dias", ini: () => dias(29), fim: () => dias(0) },
+  { id: "tudo", label: "Todo o período" },
+  { id: "custom", label: "Personalizado" },
+];
 
 export default function MonitoriaPage() {
+  return (
+    <Suspense>
+      <Monitoria />
+    </Suspense>
+  );
+}
+
+function Monitoria() {
   const { podeAvaliar } = useAuth();
-  const [operador, setOperador] = useState("");
+  const sp = useSearchParams();
+  const [operador, setOperador] = useState(sp.get("operador") ?? "");
   const [page, setPage] = useState(1);
+  const [periodo, setPeriodo] = useState(sp.get("periodo") ?? "7d");
+  const [ini, setIni] = useState(sp.get("data_inicio") ?? dias(6));
+  const [fim, setFim] = useState(sp.get("data_fim") ?? dias(0));
+  const [ordem, setOrdem] = useState<"antigas" | "recentes">("antigas");
+  const p = PERIODOS.find((x) => x.id === periodo);
+  const faixa = periodo === "custom" ? { data_inicio: ini, data_fim: fim } : { data_inicio: p?.ini?.(), data_fim: p?.fim?.() };
   const { data, isLoading } = useQuery({
-    queryKey: ["fila", operador, page],
-    queryFn: () => api.fila({ operador: operador || undefined, page }),
+    queryKey: ["fila", operador, page, faixa.data_inicio, faixa.data_fim, ordem],
+    queryFn: () => api.fila({ operador: operador || undefined, page, ...faixa, ordem }),
     refetchInterval: 20_000,
   });
   const { data: opts } = useQuery({ queryKey: ["options"], queryFn: api.options, staleTime: 300_000 });
@@ -44,7 +70,7 @@ export default function MonitoriaPage() {
           </span>
           <div>
             <div className="num text-2xl font-semibold">{data ? fmtInt(data.total) : "–"}</div>
-            <div className="text-xs text-ink-muted">ligações aguardando avaliação</div>
+            <div className="text-xs text-ink-muted">aguardando avaliação{periodo === "tudo" ? "" : " no período"}</div>
           </div>
         </div>
         <div className="card p-4 sm:col-span-2">
@@ -70,8 +96,34 @@ export default function MonitoriaPage() {
 
       <Card
         title="Ligações para ouvir"
-        subtitle="Mais antigas primeiro. Quem está avaliando trava a ligação por 15 minutos."
+        subtitle={`${ordem === "antigas" ? "Mais antigas" : "Mais recentes"} primeiro, no período escolhido. Quem está avaliando trava a ligação por 15 minutos.`}
         action={
+          <div className="flex flex-wrap justify-end gap-2">
+          <Select
+            aria-label="Período"
+            value={periodo}
+            onChange={(e) => {
+              setPeriodo(e.target.value);
+              setPage(1);
+            }}
+            className="w-44"
+          >
+            {PERIODOS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </Select>
+          {periodo === "custom" && (
+            <>
+              <input type="date" value={ini} onChange={(e) => (setIni(e.target.value), setPage(1))} aria-label="De" className="h-9 rounded-xl border border-line bg-surface px-3 text-sm" />
+              <input type="date" value={fim} onChange={(e) => (setFim(e.target.value), setPage(1))} aria-label="Até" className="h-9 rounded-xl border border-line bg-surface px-3 text-sm" />
+            </>
+          )}
+          <Select aria-label="Ordem" value={ordem} onChange={(e) => (setOrdem(e.target.value as "antigas" | "recentes"), setPage(1))} className="w-40">
+            <option value="antigas">Mais antigas</option>
+            <option value="recentes">Mais recentes</option>
+          </Select>
           <Select
             aria-label="Operador"
             value={operador}
@@ -88,6 +140,7 @@ export default function MonitoriaPage() {
               </option>
             ))}
           </Select>
+          </div>
         }
       >
         {isLoading ? (

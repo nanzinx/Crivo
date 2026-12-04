@@ -239,7 +239,9 @@ def _ponto(db: Session, t: datetime) -> list[dict]:
 def avaliar(db: Session, t: datetime | None = None, notificar: bool = True) -> dict:
     """Abre, atualiza e resolve alertas conforme as condições atuais. Notifica os que abriram/pioraram."""
     t = t or agora()
-    atuais = {c["chave"]: c for c in _condicoes(db, t)}
+    fora = ponto.ignorados(db)  # logins desconsiderados: sem alerta de operador (a chave é "tipo:nome")
+    atuais = {c["chave"]: c for c in _condicoes(db, t)
+              if ":" not in c["chave"] or ponto.chave(c["chave"].split(":", 1)[1]) not in fora}
     abertos = {a.chave: a for a in db.scalars(select(Alerta).where(Alerta.resolvido_em.is_(None)))}
     novos, piorou, resolvidos = [], [], 0
 

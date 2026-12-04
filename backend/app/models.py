@@ -51,6 +51,7 @@ class Call(Base):
     # Resultado da ligação: cópia do que a monitora registrou na avaliação finalizada (avaliacao_id)
     categoria: Mapped[str | None] = mapped_column(String(40), index=True)
     subcategoria: Mapped[str | None] = mapped_column(String(60), index=True)
+    outros_descricao: Mapped[str | None] = mapped_column(String(200))  # resultado "Outros": o que foi
     avaliacao_id: Mapped[int | None] = mapped_column(Integer, index=True)  # avaliação vigente (tabela avaliacoes)
     divergencia_tabulacao: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     divergencia_detalhe: Mapped[str | None] = mapped_column(Text)
@@ -145,6 +146,7 @@ class Avaliacao(Base):
     origem: Mapped[str] = mapped_column(String(20), default="tela")  # tela | importada | migrada
     categoria: Mapped[str | None] = mapped_column(String(40))
     subcategoria: Mapped[str | None] = mapped_column(String(60))
+    outros_descricao: Mapped[str | None] = mapped_column(String(200))  # resultado "Outros": o que foi
     pediu_nao_ligar: Mapped[bool] = mapped_column(Boolean, default=False)
     nao_avaliavel_motivo: Mapped[str | None] = mapped_column(Text)
     iniciada_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
@@ -420,39 +422,6 @@ class SupervisorGrupo(Base):
     grupo: Mapped[str] = mapped_column(String(128))
 
 
-class Equipe(Base):
-    """Equipe criada pelo admin: reúne grupos do Argus e supervisores (L5). Supervisor da equipe vê os grupos dela."""
-
-    __tablename__ = "equipes"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    nome: Mapped[str] = mapped_column(String(128), unique=True)
-    descricao: Mapped[str | None] = mapped_column(String(500))
-    ativa: Mapped[bool] = mapped_column(Boolean, default=True)
-    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
-
-
-class EquipeGrupo(Base):
-    """Grupo do Argus (`calls.grupo_origem`) que pertence a uma equipe. Um grupo fica em no máximo uma equipe."""
-
-    __tablename__ = "equipe_grupos"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
-    grupo: Mapped[str] = mapped_column(String(128), unique=True)
-
-
-class SupervisorEquipe(Base):
-    """Equipes que cada supervisor acompanha (além dos grupos soltos de `SupervisorGrupo`)."""
-
-    __tablename__ = "supervisor_equipes"
-    __table_args__ = (UniqueConstraint("usuario_id", "equipe_id", name="uq_supervisor_equipe"),)
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), index=True)
-    equipe_id: Mapped[int] = mapped_column(ForeignKey("equipes.id"), index=True)
-
-
 class AvaliacaoCiencia(Base):
     """O supervisor tomou ciência da avaliação e registrou a devolutiva dada ao operador (P3: o feedback
     chega ao operador pelo supervisor)."""
@@ -593,3 +562,57 @@ class OperadorEvento(Base):
     anulado_motivo: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (Index("ix_operador_eventos_op_data", "operador_chave", "data"),)
+
+
+class OperadorIgnorado(Base):
+    """Login desconsiderado (supervisor, teste, administrativo): some do ponto, alertas, apontamentos e desempenho."""
+
+    __tablename__ = "operadores_ignorados"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(160), unique=True, index=True)  # ponto.chave(nome)
+    nome: Mapped[str] = mapped_column(String(160))
+    motivo: Mapped[str | None] = mapped_column(String(200))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class OperadorHorario(Base):
+    """Horário próprio do operador (segunda a sexta). Sem ele, vale o horário da equipe (PontoGrupo)."""
+
+    __tablename__ = "operadores_horarios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chave: Mapped[str] = mapped_column(String(160), unique=True, index=True)  # ponto.chave(nome)
+    nome: Mapped[str] = mapped_column(String(160))
+    entrada: Mapped[str] = mapped_column(String(5))  # "08:00"
+    saida: Mapped[str | None] = mapped_column(String(5))  # "14:00"
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    atualizado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class ResultadoExtra(Base):
+    """Resultado da ligação criado pelo admin a partir das descrições de "Outros" (entra na taxonomia)."""
+
+    __tablename__ = "resultados_extras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(80))
+    conversa: Mapped[bool] = mapped_column(Boolean, default=True)  # houve conversa com uma pessoa
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class SubcategoriaExtra(Base):
+    """Subcategoria criada pelo admin dentro de um resultado (fixo ou criado a partir de "Outros")."""
+
+    __tablename__ = "subcategorias_extras"
+    __table_args__ = (UniqueConstraint("categoria", "codigo", name="uq_subcategoria_extra"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    categoria: Mapped[str] = mapped_column(String(40), index=True)
+    codigo: Mapped[str] = mapped_column(String(60))
+    label: Mapped[str] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+    criado_por: Mapped[str | None] = mapped_column(String(80))

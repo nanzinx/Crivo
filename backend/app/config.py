@@ -61,7 +61,7 @@ class Settings(BaseSettings):
 
     recordings_dir: str = str(DATA / "gravacoes")
     argus_ponto_automatico: bool = True  # com ARGUS_TOKEN: busca o ponto (entrada/saída e pausas) pela API
-    argus_ponto_minutos: int = 30  # de quanto em quanto tempo atualiza o ponto de hoje e os operadores
+    argus_ponto_minutos: int = 10  # de quanto em quanto tempo atualiza o ponto de hoje e os operadores
     zip_max_gravacoes: int = 1000  # limite de gravações por arquivo .zip exportado
     zip_download_concorrencia: int = 4  # gravações baixadas do Argus ao mesmo tempo para montar um .zip
     zip_download_prazo_minutos: int = 30  # depois disso o .zip sai com as que deu tempo de baixar

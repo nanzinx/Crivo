@@ -1,6 +1,7 @@
 """Controle de ponto (substitui a planilha "Controle de Ponto - Argus"): importação, relatórios e configuração."""
 import csv
 import io
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -156,3 +157,57 @@ def salvar_config(dados: ConfigIn, db: Session = Depends(get_db), _u=Depends(que
             db.add(row)
     db.commit()
     return ler_config(db)
+
+
+# --------------------------------------------------------------------------- horário de cada operador
+class HorarioIn(BaseModel):
+    nome: str = Field(min_length=1, max_length=160)
+    entrada: str = Field(min_length=4, max_length=5)
+    saida: str | None = Field(None, max_length=5)
+
+
+def _horarios(db: Session) -> list[dict]:
+    from ..models import OperadorHorario
+    return [{"id": h.id, "nome": h.nome, "entrada": h.entrada, "saida": h.saida,
+             "atualizado_em": h.atualizado_em.isoformat() if h.atualizado_em else None, "atualizado_por": h.atualizado_por}
+            for h in db.scalars(select(OperadorHorario).order_by(OperadorHorario.nome))]
+
+
+@router.get("/horarios")
+def listar_horarios(db: Session = Depends(get_db)):
+    """Horário próprio de cada operador (segunda a sexta). Quem não tem segue o horário da equipe."""
+    return {"itens": _horarios(db)}
+
+
+@router.put("/horarios")
+def salvar_horario(dados: HorarioIn, request: Request, db: Session = Depends(get_db), _u=Depends(quem_importa)):
+    from ..models import OperadorHorario
+    for rotulo, v in (("entrada", dados.entrada), ("saída", dados.saida)):
+        if v and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", v.strip()):
+            raise HTTPException(422, f"Horário de {rotulo} inválido: {v!r} (use 08:00)")
+    k = ponto.chave(dados.nome)
+    h = db.scalar(select(OperadorHorario).where(OperadorHorario.chave == k)) or OperadorHorario(chave=k)
+    u = getattr(request.state, "usuario", None)
+    h.nome, h.entrada, h.saida = dados.nome.strip(), dados.entrada.strip(), (dados.saida or "").strip() or None
+    h.atualizado_em, h.atualizado_por = agora(), (u.nome if u else None)
+    db.add(h)
+    db.commit()
+    return {"itens": _horarios(db)}
+
+
+@router.delete("/horarios/{hid}")
+def remover_horario(hid: int, db: Session = Depends(get_db), _u=Depends(quem_importa)):
+    from ..models import OperadorHorario
+    h = db.get(OperadorHorario, hid)
+    if not h:
+        raise HTTPException(404, "Não encontrado")
+    db.delete(h)
+    db.commit()
+    return {"itens": _horarios(db)}
+
+
+@router.get("/operadores")
+def operadores_do_ponto(db: Session = Depends(get_db)):
+    """Nomes vistos no ponto (para escolher a quem dar horário ou desconsiderar)."""
+    nomes = db.scalars(select(PontoJornada.operador).distinct().order_by(PontoJornada.operador)).all()
+    return {"itens": [n for n in nomes if n and n.strip()]}

@@ -153,6 +153,8 @@ def _atraso(c: _Contexto) -> list[Candidato]:
 
 
 def _falta(c: _Contexto) -> list[Candidato]:
+    if c.dia.weekday() not in ponto.DIAS_UTEIS:
+        return []  # a operação trabalha de segunda a sexta
     if c.dia >= c.hoje or not c.db.scalar(select(PontoImportacao.id).where(
             PontoImportacao.tipo == "ponto", PontoImportacao.data_ref == c.dia).limit(1)):
         return []  # dia ainda aberto ou sem ponto importado: não dá para afirmar falta
@@ -422,7 +424,10 @@ def _reconciliar(db: Session, tipo: str, dia: date, candidatos: list[Candidato],
         OperadorEvento.tipo == tipo, OperadorEvento.data == dia, OperadorEvento.origem == "automatico"))}
     visto = set()
     t = agora()
+    fora = ponto.ignorados(db)
     for cand in candidatos:
+        if cand.chave in fora:  # login desconsiderado: sem apontamento automático
+            continue
         d = _dedup(tipo, cand.chave, dia)
         visto.add(d)
         ev = existentes.get(d)

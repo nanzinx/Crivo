@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Coffee, FileSpreadsheet, FileUp, Settings2, Timer, UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { HorariosOperadores } from "@/components/ponto/horarios";
 import { useAuth } from "@/components/auth-context";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
 import Link from "next/link";
@@ -75,7 +76,10 @@ export default function PontoPage() {
       {podeImportar && <Importar />}
 
       {aba === "config" ? (
-        <Configuracao />
+        <div className="space-y-4">
+          <HorariosOperadores />
+          <Configuracao />
+        </div>
       ) : !datas ? (
         <Skeleton className="h-64" />
       ) : !datas.length ? (
@@ -290,7 +294,7 @@ function Importar() {
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">Importar relatórios do Argus</p>
         <p className="text-xs text-ink-muted">
-          Com o token do Argus configurado, o ponto chega sozinho a cada 30 min. Sem ele, arraste os CSVs de entrada/saída e de pausas; se o dia já existir, substitui.
+          Com o token do Argus configurado, o ponto chega sozinho a cada 10 min. Sem ele, arraste os CSVs de entrada/saída e de pausas; se o dia já existir, substitui.
           {ultima && ` Última: ${ultima.arquivo} (${fmtDateTime(ultima.importado_em)}).`}
         </p>
         {resultado && (
