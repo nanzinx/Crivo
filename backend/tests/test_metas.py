@@ -208,3 +208,28 @@ def test_alerta_de_divergencia_usa_meta():
         db.commit()
         alertas.avaliar(db, T)
         assert "operador:Op Meta Div" not in _abertos(db)
+
+
+def test_alerta_de_atraso_usa_a_meta_da_equipe():
+    """Meta "Atrasos tolerados": padrão 2 (alerta a partir do 3º); a equipe pode apertar ou afrouxar."""
+    from datetime import date, datetime
+    from app.models import PontoGrupo, PontoImportacao, PontoJornada
+    from app.services import alertas, metas as _metas
+    with SessionLocal() as db:
+        if not db.get(PontoGrupo, "TIME ATRASO"):
+            db.add(PontoGrupo(grupo="TIME ATRASO", incluir=True, entrada_prevista="08:00", tolerancia_min=10))
+        for dia in (date(2033, 3, 7), date(2033, 3, 8)):  # segunda e terça
+            imp = PontoImportacao(tipo="ponto", data_ref=dia, arquivo="t", linhas=1)
+            db.add(imp)
+            db.flush()
+            db.add(PontoJornada(importacao_id=imp.id, data=dia, operador="ATRASADA RECORRENTE", grupo="TIME ATRASO",
+                                entrada_seg=9 * 3600, saida_seg=15 * 3600))
+        db.commit()
+        t = datetime(2033, 3, 9, 12)
+        chaves = lambda: {a["chave"] for a in alertas._ponto(db, t)}  # noqa: E731
+        assert "atraso:ATRASADA RECORRENTE" not in chaves(), "2 atrasos: dentro do tolerado (padrão 2)"
+        _metas.definir(db, "atrasos_max_periodo", 1, "TIME ATRASO", "teste")
+        db.commit()
+        assert "atraso:ATRASADA RECORRENTE" in chaves(), "a equipe tolera só 1"
+        _metas.restaurar(db, "atrasos_max_periodo", "TIME ATRASO")
+        db.commit()

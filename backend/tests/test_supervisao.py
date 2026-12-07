@@ -160,3 +160,22 @@ def test_admin_vincula_equipes_do_supervisor(com_login, dados):
     _usuario("sup.a@x.com", "supervisor", [EQ_A])
     _entrar(com_login, "sup.a@x.com")
     assert com_login.get("/api/v1/equipes").status_code == 403
+
+
+def test_login_ignorado_fica_fora_do_ranking(client, dados):
+    from app.models import OperadorIgnorado
+    from app.services import ponto
+    _avaliada(EQ_A, "Supervisora Ignorada")
+    antes = client.get("/api/v1/supervisao/resumo", params={"grupo": EQ_A}).json()
+    assert any(o["operador"] == "Supervisora Ignorada" for o in antes["operadores"])
+    with SessionLocal() as db:
+        db.add(OperadorIgnorado(chave=ponto.chave("Supervisora Ignorada"), nome="Supervisora Ignorada"))
+        db.commit()
+    try:
+        r = client.get("/api/v1/supervisao/resumo", params={"grupo": EQ_A}).json()
+        assert all(o["operador"] != "Supervisora Ignorada" for o in r["operadores"])
+        assert r["avaliacoes"] == antes["avaliacoes"] - 1, "também sai dos totais"
+    finally:
+        with SessionLocal() as db:
+            db.query(OperadorIgnorado).filter(OperadorIgnorado.nome == "Supervisora Ignorada").delete()
+            db.commit()

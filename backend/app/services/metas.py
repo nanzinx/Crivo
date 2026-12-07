@@ -21,7 +21,9 @@ METAS: dict[str, tuple] = {
     "divergencia_max_pct": ("Divergência de tabulação máxima", "%", "max", lambda: settings.alerta_operador_taxa, 25),
     "pausa_max_min": ("Pausa máxima", "min", "max", 30, 10),
     "almoco_max_min": ("Almoço máximo", "min", "max", 60, 10),
-    "atrasos_max_periodo": ("Atrasos máximos no período", "atrasos", "max", lambda: settings.alerta_atrasos_min, 0),
+    # tolerado nos últimos ALERTA_ATRASO_DIAS dias de ponto; acima disso, alerta "Atraso recorrente"
+    "atrasos_max_periodo": ("Atrasos tolerados (últimos 7 dias de ponto)", "atrasos", "max",
+                            lambda: max(0, settings.alerta_atrasos_min - 1), 0),
     "ligacoes_min_dia": ("Ligações mínimas por dia (0 = desligado)", "ligações", "min", 0, 10),
     "curta_seg": ("Ligação curta: até quantos segundos", "s", "max", 10, 0),
     "curtas_max_pct": ("Ligações curtas máximas", "%", "max", 40, 10),

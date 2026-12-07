@@ -39,7 +39,10 @@ def _media(xs: list[float]) -> float | None:
 
 
 def resumo(db: Session, stmt) -> dict:
-    rows = db.execute(stmt).all()
+    from . import desempenho, ponto
+    fora = ponto.ignorados(db)  # logins desconsiderados e operadores virtuais não entram no ranking nem nos totais
+    rows = [(a, c) for a, c in db.execute(stmt).all()
+            if ponto.chave(c.operador_nome) not in fora and not desempenho.VIRTUAL.search(ponto.chave(c.operador_nome))]
     ids = [a.id for a, _ in rows]
     cien = ciencias(db, ids)
     notas = [a.nota for a, _ in rows if a.nota is not None]

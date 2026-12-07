@@ -67,3 +67,14 @@ def test_subcategoria_nova_aparece_na_taxonomia_e_no_aplicar(client):
     with SessionLocal() as db:
         c = db.get(Call, cid)
         assert c.categoria == "SEM_INTERESSE" and CATEGORIES["SEM_INTERESSE"]["subs"][c.subcategoria] == "Portou para outro banco"
+
+
+def test_resultado_novo_ganha_coluna_no_desempenho_na_hora(client):
+    with SessionLocal() as db:
+        c = _outros(db, "quer cancelar contrato antigo")
+        db.commit()
+        cid = c.id
+    r = client.post("/api/v1/config/outros/aplicar", json={"ids": [cid], "novo": {"label": "Quer cancelar contrato"}})
+    cod = r.json()["destino"]
+    cols = client.get("/api/v1/desempenho", params={"data_inicio": "2026-12-01", "data_fim": "2026-12-01"}).json()["colunas"]
+    assert f"cat_{cod}" in {c["chave"] for c in cols}, "sem reiniciar o servidor"

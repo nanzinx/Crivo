@@ -208,7 +208,8 @@ def _ponto(db: Session, t: datetime) -> list[dict]:
             if v.atraso_min:
                 atrasos.setdefault(v.operador, []).append((d, v.atraso_min, v.grupo))
     for nome, lista in atrasos.items():
-        if len(lista) < settings.alerta_atrasos_min:
+        # meta "Atrasos máximos no período" (Configuração › Metas; por equipe): alerta quando passa dela
+        if len(lista) <= metas.valor(db, "atrasos_max_periodo", lista[0][2]):
             continue
         total = sum(m for _, m, _ in lista)
         out.append({
