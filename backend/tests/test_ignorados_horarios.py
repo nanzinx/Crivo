@@ -1,7 +1,7 @@
 """Logins desconsiderados e horário próprio do operador (só de segunda a sexta)."""
 from datetime import date
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.database import SessionLocal
 from app.models import OperadorHorario, OperadorIgnorado, PontoGrupo, PontoImportacao, PontoJornada
@@ -61,3 +61,21 @@ def test_horario_proprio_vale_no_atraso_e_fim_de_semana_nao_atrasa(client):
     assert seg.atraso_min == 30, "13:30 com entrada própria às 13:00 e tolerância de 10 min"
     assert sab.atraso_min == 0, "sábado não conta atraso (trabalho de segunda a sexta)"
     assert client.get("/api/v1/ponto/horarios").json()["itens"][0]["entrada"] == "13:00"
+
+
+def test_dia_fechado_vem_do_cache_e_recalcula_quando_muda(client):
+    from app.models import PontoCache
+    dia = date(2025, 5, 12)  # segunda (dia já fechado)
+    with SessionLocal() as db:
+        _limpar(db)
+        if not db.get(PontoGrupo, "TIME CACHE"):
+            db.add(PontoGrupo(grupo="TIME CACHE", incluir=True, entrada_prevista="08:00", tolerancia_min=10))
+        _jornada(db, dia, "OPERADOR CACHE", "TIME CACHE", 9)
+        db.commit()
+        assert next(l for l in ponto.relatorio(db, dia, completo=False) if l.operador == "OPERADOR CACHE").atraso_min == 60
+        assert db.scalars(select(PontoCache).where(PontoCache.data == dia)).first() is not None, "dia fechado guardado"
+        assert next(l for l in ponto.relatorio(db, dia, completo=False) if l.operador == "OPERADOR CACHE").atraso_min == 60
+    client.put("/api/v1/ponto/horarios", json={"nome": "Operador Cache", "entrada": "09:00"})  # muda o resultado
+    with SessionLocal() as db:
+        assert next(l for l in ponto.relatorio(db, dia, completo=False) if l.operador == "OPERADOR CACHE").atraso_min == 0
+        _limpar(db)

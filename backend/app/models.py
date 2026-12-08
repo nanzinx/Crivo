@@ -616,3 +616,18 @@ class SubcategoriaExtra(Base):
     label: Mapped[str] = mapped_column(String(80))
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
     criado_por: Mapped[str | None] = mapped_column(String(80))
+
+
+class PontoCache(Base):
+    """Relatório do ponto de um dia FECHADO já calculado (o Desempenho e os alertas leem daqui).
+    `marca` resume tudo que muda o resultado; se mudar, o dia é recalculado."""
+
+    __tablename__ = "ponto_cache"
+    __table_args__ = (UniqueConstraint("data", "completo", name="uq_ponto_cache_dia"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    data: Mapped[date] = mapped_column(Date, index=True)
+    completo: Mapped[bool] = mapped_column(Boolean)
+    marca: Mapped[str] = mapped_column(String(300))
+    linhas: Mapped[list] = mapped_column(JSON)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)

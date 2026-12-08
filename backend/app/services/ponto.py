@@ -15,6 +15,7 @@ import csv
 import io
 import unicodedata
 from dataclasses import dataclass, field
+import logging
 from datetime import date, datetime
 
 from sqlalchemy import func, select, update
@@ -22,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from ..models import (Call, Operador, Parametro, PontoGrupo, PontoImportacao, PontoJornada, PontoPausa,
                       PontoPausaConfig, agora)
+
+log = logging.getLogger("ponto")
 
 # configuração inicial = aba Config da planilha
 GRUPOS_PADRAO = [
@@ -349,7 +352,85 @@ class Linha:
                 "observacao": f"Atraso de {self.atraso_min} min" if self.atraso_min else None}
 
 
+def _marca(db: Session, dia: date) -> str:
+    """Impressão digital de tudo que muda o relatório do dia: importações do dia, horários, logins ignorados,
+    configuração de grupos/pausas e parâmetros. Igual = o cache vale."""
+    from sqlalchemy import func
+    from ..models import OperadorHorario, OperadorIgnorado
+    cache: dict = {}
+    if True:  # o que não depende do dia
+        h = db.execute(select(func.count(OperadorHorario.id), func.max(OperadorHorario.atualizado_em))).one()
+        i = db.execute(select(func.count(OperadorIgnorado.id), func.max(OperadorIgnorado.id))).one()
+        g = sorted((x.grupo, x.incluir, x.entrada_prevista, x.tolerancia_min) for x in db.scalars(select(PontoGrupo)))
+        pz = sorted((x.descricao, x.conta) for x in db.scalars(select(PontoPausaConfig)))
+        prm = (parametro(db, "ponto_ignorar"), parametro(db, "ponto_almoco"))
+        cache["geral"] = str(hash((tuple(h), tuple(i), tuple(g), tuple(pz), prm)))
+    j = db.execute(select(func.count(PontoJornada.id), func.max(PontoJornada.id), func.sum(PontoJornada.entrada_seg),
+                          func.sum(PontoJornada.saida_seg), func.min(PontoJornada.operador), func.max(PontoJornada.operador),
+                          func.sum(func.length(PontoJornada.operador)), func.max(PontoJornada.grupo))
+                   .where(PontoJornada.data == dia)).one()
+    p = db.execute(select(func.count(PontoPausa.id), func.max(PontoPausa.id), func.sum(PontoPausa.segundos),
+                          func.sum(func.length(PontoPausa.operador)), func.max(PontoPausa.descricao))
+                   .where(PontoPausa.data == dia)).one()
+    return f"v1|{cache['geral']}|{tuple(j)}|{tuple(p)}"
+
+
+def _linha_de(d: dict) -> Linha:
+    v = Linha(operador=d["operador"], grupo=d["grupo"], entrada=d["entrada"], saida=d["saida"],
+              almoco_seg=d["almoco_seg"], tmp_seg=d["tmp_seg"], qtp=d["qtp"], atraso_min=d["atraso_min"])
+    v.almoco_inicio = datetime.fromisoformat(d["almoco_inicio"]) if d["almoco_inicio"] else None
+    v.almoco_fim = datetime.fromisoformat(d["almoco_fim"]) if d["almoco_fim"] else None
+    return v
+
+
+def _dict_de(v: Linha) -> dict:
+    iso = lambda x: x.isoformat() if x else None  # noqa: E731
+    return {"operador": v.operador, "grupo": v.grupo, "entrada": v.entrada, "saida": v.saida, "almoco_seg": v.almoco_seg,
+            "tmp_seg": v.tmp_seg, "qtp": v.qtp, "atraso_min": v.atraso_min,
+            "almoco_inicio": iso(v.almoco_inicio), "almoco_fim": iso(v.almoco_fim)}
+
+
+def _gravar_cache(dia: date, completo: bool, marca: str, linhas: list[dict]) -> None:
+    """Grava o dia calculado numa conexão própria (não mistura com a transação de quem pediu). É só atalho:
+    se o banco estiver ocupado, desiste na hora e o dia é recalculado na próxima vez."""
+    from sqlalchemy import text
+
+    from ..database import SessionLocal
+    from ..models import PontoCache
+    try:
+        with SessionLocal() as s:
+            if s.bind.dialect.name == "sqlite":
+                s.execute(text("PRAGMA busy_timeout=300"))
+            c = s.scalars(select(PontoCache).where(PontoCache.data == dia, PontoCache.completo == completo)).first()
+            c = c or PontoCache(data=dia, completo=completo)
+            c.marca, c.linhas, c.criado_em = marca, linhas, agora()
+            s.add(c)
+            s.commit()
+    except Exception:  # noqa: BLE001
+        log.debug("cache do ponto de %s não gravado (banco ocupado)", dia, exc_info=True)
+
+
 def relatorio(db: Session, dia: date, completo: bool = True, grupos_visiveis: list[str] | None = None) -> list[Linha]:
+    """Relatório do ponto do dia. Dia fechado vem do cache (ponto_cache) enquanto nada que o muda tiver mudado."""
+    from ..models import PontoCache
+    linhas: list[Linha] | None = None
+    fechado = dia < agora().date()
+    if fechado:
+        marca = _marca(db, dia)
+        c = db.scalars(select(PontoCache).where(PontoCache.data == dia, PontoCache.completo == completo)).first()
+        if c is not None and c.marca == marca:
+            linhas = [_linha_de(d) for d in c.linhas]
+        else:
+            linhas = _calcular(db, dia, completo)
+            _gravar_cache(dia, completo, marca, [_dict_de(v) for v in linhas])
+    if linhas is None:
+        linhas = _calcular(db, dia, completo)
+    if grupos_visiveis is not None:
+        linhas = [v for v in linhas if v.grupo in grupos_visiveis]
+    return linhas
+
+
+def _calcular(db: Session, dia: date, completo: bool = True) -> list[Linha]:
     grupos = _grupos(db)
     pausas_conta = _pausas_conta(db)
     ignorar = parametro(db, "ponto_ignorar").strip().upper()
@@ -404,10 +485,7 @@ def relatorio(db: Session, dia: date, completo: bool = True, grupos_visiveis: li
         h = proprios.get(chave(v.operador))
         v.atraso_min = (minutos_atraso(grupos.get((v.grupo or "").casefold()), v.entrada, h.entrada if h else None)
                         if dia.weekday() in DIAS_UTEIS else 0)
-    linhas = sorted(ops.values(), key=lambda v: (_sem_acento(v.operador).casefold(), v.operador.casefold()))
-    if grupos_visiveis is not None:
-        linhas = [v for v in linhas if v.grupo in grupos_visiveis]
-    return linhas
+    return sorted(ops.values(), key=lambda v: (_sem_acento(v.operador).casefold(), v.operador.casefold()))
 
 
 def resumo(linhas: list[Linha], completo: bool) -> dict:
