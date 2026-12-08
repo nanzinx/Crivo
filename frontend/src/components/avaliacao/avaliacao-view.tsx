@@ -447,12 +447,40 @@ export function AvaliacaoView({
     },
     onError: (e) => toast.error((e as Error).message),
   });
+  // a mesma fila que a monitora escolheu na Monitoria (filtros e ordem), guardada pela tela da fila
+  const filaFiltros = useMemo(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("bencrivo.fila") || "{}") as Parameters<typeof api.fila>[0];
+    } catch {
+      return {};
+    }
+  }, []);
+  const escolherProxima = (f: Awaited<ReturnType<typeof api.fila>>) =>
+    f.itens.find((c) => c.id !== call.id && (!c.rascunho?.trava || c.rascunho.minha));
+  // enquanto avalia esta, a gravação da próxima já vem do Argus (a monitora não espera o download)
+  const { data: proximaItem } = useQuery({
+    queryKey: ["proxima", call.id, filaFiltros],
+    queryFn: async () => {
+      const p = escolherProxima(await api.fila({ ...filaFiltros, page: 1 }));
+      if (p?.tem_audio && p.audio_estado !== "disponivel") {
+        api.audioEstado(p.id, { preparar: true, motivo: "avaliar" }).catch(() => undefined);
+      }
+      return p ?? null;
+    },
+    enabled: !leitura && (gravacao.pronto || !call.tem_audio || gravacao.falhou),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
   const proxima = useMutation({
-    mutationFn: () => api.fila({ page: 1 }),
-    onSuccess: (f) => {
-      const p = f.itens.find(
-        (c) => c.id !== call.id && (!c.rascunho?.trava || c.rascunho.minha),
-      );
+    mutationFn: async () => {
+      if (proximaItem) {
+        const f = await api.fila({ ...filaFiltros, page: 1 }); // confere se ninguém pegou nesse meio tempo
+        const ainda = f.itens.find((c) => c.id === proximaItem.id && (!c.rascunho?.trava || c.rascunho.minha));
+        return ainda ?? escolherProxima(f);
+      }
+      return escolherProxima(await api.fila({ ...filaFiltros, page: 1 }));
+    },
+    onSuccess: (p) => {
       if (p) router.push(`/monitoria/avaliar/${p.id}`);
       else {
         toast("A fila está vazia 🎉");
