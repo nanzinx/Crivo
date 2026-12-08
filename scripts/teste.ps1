@@ -31,7 +31,7 @@ Start-Process powershell -WorkingDirectory (Join-Path $raiz "backend") -Argument
 
 Write-Host "-> painel de teste em http://localhost:3100 (a primeira página demora alguns segundos para compilar)"
 Start-Process powershell -WorkingDirectory (Join-Path $raiz "frontend") -ArgumentList "-NoExit", "-Command",
-  "`$env:BACKEND_URL='http://127.0.0.1:8100'; npx next dev -p 3100"
+  "`$env:BACKEND_URL='http://127.0.0.1:8100'; `$env:NEXT_DIST_DIR='.next-teste'; npx next dev -p 3100"
 
 Start-Sleep -Seconds 12
 Start-Process "http://localhost:3100"
