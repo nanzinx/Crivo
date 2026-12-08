@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertOctagon, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Coffee, Gauge, ListMusic, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { PlanosOperador } from "@/components/planos/planos";
 import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
 import { notaTone } from "@/components/avaliacao/calculo";
@@ -87,6 +88,8 @@ export default function OperadorPage() {
           )}
         </Card>
       </div>
+
+      <PlanosOperador operador={nome} trechos={r?.monitoria.itens.map((i) => i.texto) ?? []} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Ponto" subtitle="Últimos dias importados">

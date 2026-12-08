@@ -20,6 +20,7 @@ import {
   PhoneOff,
   Undo2,
   X,
+  Target,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -61,6 +62,7 @@ import {
   DESLIG_LABEL,
 } from "@/lib/utils";
 import { AnalisePainel, Ondas, useEscuta, type Escuta } from "./audio-lados";
+import { NovoPlano } from "@/components/planos/planos";
 import { useAudio } from "@/lib/use-audio";
 import { ESTADOS, MARCA_COR, calcular, notaTone, secaoAplica } from "./calculo";
 
@@ -1032,7 +1034,14 @@ export function AvaliacaoView({
             </p>
           </section>
 
-          {av.status === "finalizada" && <CienciaCard avaliacaoId={av.id} inicial={inicial.ciencia ?? null} />}
+          {av.status === "finalizada" && (
+            <CienciaCard
+              avaliacaoId={av.id}
+              inicial={inicial.ciencia ?? null}
+              operador={call.operador_nome ?? null}
+              errados={todosItens.filter((i) => itens[i.id]?.estado === "errou" || itens[i.id]?.estado === "divergencia").map((i) => i.texto)}
+            />
+          )}
           {av.eventos.length > 0 && <Auditoria eventos={av.eventos} />}
         </div>
       </div>
@@ -1452,7 +1461,18 @@ function Texto({
   );
 }
 
-function CienciaCard({ avaliacaoId, inicial }: { avaliacaoId: number; inicial: Ciencia | null }) {
+function CienciaCard({
+  avaliacaoId,
+  inicial,
+  operador,
+  errados,
+}: {
+  avaliacaoId: number;
+  inicial: Ciencia | null;
+  operador: string | null;
+  errados: string[];
+}) {
+  const [plano, setPlano] = useState(false);
   const { usuario, estado } = useAuth();
   const pode = !estado?.auth_ativo || usuario?.papel === "supervisor" || usuario?.papel === "admin";
   const [ci, setCi] = useState(inicial);
@@ -1492,9 +1512,19 @@ function CienciaCard({ avaliacaoId, inicial }: { avaliacaoId: number; inicial: C
         <div className="space-y-2 text-sm">
           <p className="text-ink-2">{ci.devolutiva || "Ciência sem devolutiva escrita."}</p>
           {pode && (
-            <Button size="sm" variant="ghost" onClick={() => setEditando(true)}>
-              Atualizar devolutiva
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setEditando(true)}>
+                Atualizar devolutiva
+              </Button>
+              {operador && !plano && (
+                <Button size="sm" variant="soft" onClick={() => setPlano(true)}>
+                  <Target className="h-3.5 w-3.5" /> Criar plano de ação
+                </Button>
+              )}
+            </div>
+          )}
+          {plano && operador && (
+            <NovoPlano operador={operador} trechos={errados} avaliacaoId={avaliacaoId} onCriado={() => setPlano(false)} onCancelar={() => setPlano(false)} />
           )}
         </div>
       ) : (

@@ -390,6 +390,14 @@ export type GrupoOutros = { chave: string; rotulo: string; total: number; textos
 export type EstadoOutros = { grupos: GrupoOutros[]; criados: { codigo: string; label: string; conversa: boolean; criado_por: string | null; criado_em: string | null }[];
   destinos: { codigo: string; label: string; subs: { codigo: string; label: string }[] }[] };
 
+export type Taxa = { avaliados: number; erros: number; erro_pct: number | null };
+export type PlanoAcao = {
+  id: number; operador: string; grupo: string | null; item_texto: string | null; combinado: string; prazo: string | null;
+  status: "aberto" | "concluido" | "cancelado"; avaliacao_id: number | null; criado_por: string | null; criado_em: string;
+  encerrado_em: string | null; encerrado_por: string | null; encerramento: string | null;
+  evolucao: { antes: Taxa; depois: Taxa; tendencia: "aguardando" | "sem_base" | "melhorou" | "piorou" | "estavel" } | null;
+};
+
 export type OrdemFila = "prioridade" | "antigas" | "recentes";
 
 export type Ignorado = { id: number; nome: string; motivo: string | null; criado_em: string | null; criado_por: string | null };
@@ -774,6 +782,11 @@ export const api = {
   supervisaoResumo: (f: SupervisaoFiltros) => get<SupervisaoResumo>("/api/v1/supervisao/resumo", f),
   supervisaoAvaliacoes: (f: SupervisaoFiltros & { ciencia?: string; falha_critica?: string; page?: number }) =>
     get<{ total: number; page: number; page_size: number; itens: SupervisaoLinha[] }>("/api/v1/supervisao/avaliacoes", f),
+  planos: (p: { operador?: string; status?: string } = {}) => get<{ itens: PlanoAcao[] }>("/api/v1/planos", p),
+  criarPlano: (p: { operador: string; combinado: string; item_texto?: string | null; prazo?: string | null; avaliacao_id?: number | null }) =>
+    enviarJson<PlanoAcao>("/api/v1/planos", "POST", p),
+  encerrarPlano: (id: number, status: PlanoAcao["status"], encerramento?: string) =>
+    enviarJson<PlanoAcao>(`/api/v1/planos/${id}`, "PATCH", { status, encerramento }),
   darCiencia: (id: number, devolutiva: string) => enviarJson<Ciencia>(`/api/v1/avaliacoes/${id}/ciencia`, "POST", { devolutiva }),
   equipes: () => get<Equipes>("/api/v1/equipes"),
   definirGrupos: (uid: number, grupos: string[]) => enviarJson<{ id: number; grupos: string[] }>(`/api/v1/usuarios/${uid}/grupos`, "PUT", { grupos }),

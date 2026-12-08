@@ -8,8 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from . import worker
-from .api import (auth, avaliacoes, calls, configuracao, desempenho, eventos, monitoramento, notificacoes, operadores, ponto, saude, supervisao, sync, tabulacoes,
-                  webhooks)
+from .api import (auth, avaliacoes, calls, configuracao, desempenho, eventos, monitoramento, notificacoes, operadores,
+                  planos, ponto, saude, supervisao, sync, tabulacoes, webhooks)
 from .config import settings
 from .database import init_db
 from .services import argus_client, sincronizador
@@ -180,6 +180,7 @@ app.include_router(ponto.router, dependencies=protegido)
 app.include_router(operadores.router, dependencies=protegido)
 app.include_router(configuracao.router, dependencies=protegido)
 app.include_router(eventos.router, dependencies=protegido)
+app.include_router(planos.router, dependencies=protegido)
 app.include_router(desempenho.router, dependencies=protegido)
 
 

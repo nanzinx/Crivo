@@ -631,3 +631,25 @@ class PontoCache(Base):
     marca: Mapped[str] = mapped_column(String(300))
     linhas: Mapped[list] = mapped_column(JSON)
     criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora)
+
+
+class PlanoAcao(Base):
+    """Combinado da devolutiva com o operador (ex.: treinar a abertura). Ligado a um trecho do script (pelo texto,
+    vale entre versões): o sistema compara o erro nesse trecho antes e depois do combinado."""
+
+    __tablename__ = "planos_acao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    operador_chave: Mapped[str] = mapped_column(String(160), index=True)
+    operador_nome: Mapped[str] = mapped_column(String(160))
+    grupo: Mapped[str | None] = mapped_column(String(128), index=True)
+    item_texto: Mapped[str | None] = mapped_column(Text)  # trecho do script (opcional: pode ser um combinado livre)
+    combinado: Mapped[str] = mapped_column(Text)
+    prazo: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(12), default="aberto", index=True)  # aberto | concluido | cancelado
+    avaliacao_id: Mapped[int | None] = mapped_column(ForeignKey("avaliacoes.id"))
+    criado_por: Mapped[str | None] = mapped_column(String(80))
+    criado_em: Mapped[datetime] = mapped_column(DateTime, default=agora, index=True)
+    encerrado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    encerrado_por: Mapped[str | None] = mapped_column(String(80))
+    encerramento: Mapped[str | None] = mapped_column(Text)
