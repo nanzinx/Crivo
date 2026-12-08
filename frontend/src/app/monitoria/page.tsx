@@ -5,11 +5,11 @@ import { motion } from "framer-motion";
 import { ArrowRight, ClipboardCheck, Lock, ScrollText, Target } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-context";
 import { Paginacao } from "@/components/ui/paginacao";
 import { Button, Card, Empty, Pill, Select, Skeleton } from "@/components/ui/primitives";
-import { api } from "@/lib/api";
+import { api, type OrdemFila } from "@/lib/api";
 import { cn, fmtDateTime, fmtDur, fmtInt, isoDate } from "@/lib/utils";
 
 const dias = (n: number) => isoDate(new Date(Date.now() - n * 864e5));
@@ -38,9 +38,14 @@ function Monitoria() {
   const [periodo, setPeriodo] = useState(sp.get("periodo") ?? "7d");
   const [ini, setIni] = useState(sp.get("data_inicio") ?? dias(6));
   const [fim, setFim] = useState(sp.get("data_fim") ?? dias(0));
-  const [ordem, setOrdem] = useState<"antigas" | "recentes">("antigas");
+  const [ordem, setOrdem] = useState<OrdemFila>("prioridade");
   const p = PERIODOS.find((x) => x.id === periodo);
   const faixa = periodo === "custom" ? { data_inicio: ini, data_fim: fim } : { data_inicio: p?.ini?.(), data_fim: p?.fim?.() };
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("bencrivo.fila", JSON.stringify({ operador: operador || undefined, ...faixa, ordem }));
+    } catch {}
+  }, [operador, faixa.data_inicio, faixa.data_fim, ordem]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data, isLoading } = useQuery({
     queryKey: ["fila", operador, page, faixa.data_inicio, faixa.data_fim, ordem],
     queryFn: () => api.fila({ operador: operador || undefined, page, ...faixa, ordem }),
@@ -96,7 +101,11 @@ function Monitoria() {
 
       <Card
         title="Ligações para ouvir"
-        subtitle={`${ordem === "antigas" ? "Mais antigas" : "Mais recentes"} primeiro, no período escolhido. Quem está avaliando trava a ligação por 15 minutos.`}
+        subtitle={
+          ordem === "prioridade"
+            ? "Prioridade: cota semanal de cada operador, depois os sinais de risco e uma parte sorteada. Quem está avaliando trava a ligação por 15 minutos."
+            : `${ordem === "antigas" ? "Mais antigas" : "Mais recentes"} primeiro, no período escolhido. Quem está avaliando trava a ligação por 15 minutos.`
+        }
         action={
           <div className="flex flex-wrap justify-end gap-2">
           <Select
@@ -120,7 +129,8 @@ function Monitoria() {
               <input type="date" value={fim} onChange={(e) => (setFim(e.target.value), setPage(1))} aria-label="Até" className="h-9 rounded-xl border border-line bg-surface px-3 text-sm" />
             </>
           )}
-          <Select aria-label="Ordem" value={ordem} onChange={(e) => (setOrdem(e.target.value as "antigas" | "recentes"), setPage(1))} className="w-40">
+          <Select aria-label="Ordem" value={ordem} onChange={(e) => (setOrdem(e.target.value as OrdemFila), setPage(1))} className="w-40">
+            <option value="prioridade">Prioridade</option>
             <option value="antigas">Mais antigas</option>
             <option value="recentes">Mais recentes</option>
           </Select>
@@ -184,6 +194,21 @@ function Monitoria() {
                       <span className="num">{fmtDateTime(c.data_ligacao)}</span>·<span className="num">{fmtDur(c.duracao_segundos)}</span>·
                       <span className="truncate">Tabulou: {c.tabulacao_operador || "—"}</span>
                     </div>
+                    {!!c.motivos?.length && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {c.motivos.map((m) => (
+                          <span
+                            key={m}
+                            className={cn(
+                              "rounded-md px-1.5 py-0.5 text-[10px] font-medium",
+                              m.startsWith("cota") ? "bg-brand/10 text-brand-ink" : m === "sorteio" ? "bg-raised text-ink-2" : m.startsWith("rascunho") ? "bg-raised text-ink-2" : "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+                            )}
+                          >
+                            {m}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   {podeAvaliar && (
                     <Link href={`/monitoria/avaliar/${c.id}`} aria-disabled={!!ocupada} tabIndex={ocupada ? -1 : undefined} className={cn(ocupada && "pointer-events-none")}>

@@ -184,6 +184,7 @@ export type FilaItem = {
   tem_audio: boolean;
   audio_estado?: AudioEstado;
   rascunho: { monitora: string | null; trava: string | null; minha: boolean } | null;
+  motivos?: string[]; // por que está nesta posição da fila (cota, sinal de risco, sorteio)
 };
 export type Ciencia = { por: string; em: string; devolutiva: string | null };
 export type SupervisaoFiltros = { data_inicio?: string; data_fim?: string; grupo?: string; operador?: string };
@@ -388,6 +389,8 @@ export type GrupoOutros = { chave: string; rotulo: string; total: number; textos
   exemplos: { id: number; texto: string; operador: string | null; data: string | null }[]; ids: number[] };
 export type EstadoOutros = { grupos: GrupoOutros[]; criados: { codigo: string; label: string; conversa: boolean; criado_por: string | null; criado_em: string | null }[];
   destinos: { codigo: string; label: string; subs: { codigo: string; label: string }[] }[] };
+
+export type OrdemFila = "prioridade" | "antigas" | "recentes";
 
 export type Ignorado = { id: number; nome: string; motivo: string | null; criado_em: string | null; criado_por: string | null };
 export type HorarioOperador = { id: number; nome: string; entrada: string; saida: string | null; atualizado_em: string | null; atualizado_por: string | null };
@@ -759,7 +762,7 @@ export const api = {
   descartarScript: (id: number) => enviarJson<{ ok: boolean }>(`/api/v1/scripts/versoes/${id}`, "DELETE", {}),
   parametros: () => get<Record<string, { descricao: string; valor: string }>>("/api/v1/parametros"),
   salvarParametros: (p: Record<string, string>) => enviarJson<Record<string, { descricao: string; valor: string }>>("/api/v1/parametros", "PUT", p),
-  fila: (p: { operador?: string; page?: number; data_inicio?: string; data_fim?: string; ordem?: "antigas" | "recentes" }) =>
+  fila: (p: { operador?: string; page?: number; data_inicio?: string; data_fim?: string; ordem?: OrdemFila }) =>
     get<Fila>("/api/v1/avaliacoes/fila", p),
   iniciarAvaliacao: (callId: number) => post<AvaliacaoCompleta>(`/api/v1/calls/${callId}/avaliacao`),
   avaliacao: (id: number) => get<AvaliacaoCompleta>(`/api/v1/avaliacoes/${id}`),

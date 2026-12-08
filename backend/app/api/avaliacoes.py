@@ -8,14 +8,18 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Avaliacao, Call, Parametro, ScriptModelo, ScriptVersao, agora
-from ..services import audio, avaliacoes, equipes, script, script_pdf, supervisao
+from ..services import amostragem, audio, avaliacoes, equipes, script, script_pdf, supervisao
 from .auth import escopo_equipe, exigir_papel
 
 router = APIRouter(prefix="/api/v1", tags=["avaliacoes"])
 monitoria = exigir_papel("monitora", "admin", mensagem="Só a monitoria de qualidade avalia ligações.")
 so_admin = exigir_papel("admin", mensagem="Só administradores editam o script e os parâmetros.")
 
-PARAMETROS = {"meta_diaria": ("Meta diária de avaliações por monitora", "30")}
+PARAMETROS = {
+    "meta_diaria": ("Meta diária de avaliações por monitora", "30"),
+    "cota_semanal": ("Avaliações por operador por semana (a fila garante essa cota antes do resto)", "5"),
+    "fila_sorteio_pct": ("% da fila sorteada, para a monitoria não ficar previsível (0 a 50)", "20"),
+}
 
 
 def _usuario(request: Request):
@@ -282,8 +286,10 @@ def salvar_parametros(dados: dict[str, str], db: Session = Depends(get_db), _u=D
     for k, v in dados.items():
         if k not in PARAMETROS:
             raise HTTPException(422, f"Parâmetro desconhecido: {k}")
-        if k == "meta_diaria" and not str(v).isdigit():
-            raise HTTPException(422, "A meta diária deve ser um número inteiro.")
+        if not str(v).isdigit():
+            raise HTTPException(422, f"{PARAMETROS[k][0]}: use um número inteiro.")
+        if k == "fila_sorteio_pct" and int(v) > 50:
+            raise HTTPException(422, "O sorteio vai de 0 a 50% da fila.")
         p = db.get(Parametro, k) or Parametro(chave=k)
         p.valor, p.atualizado_em = str(v), agora()
         db.add(p)
@@ -294,7 +300,7 @@ def salvar_parametros(dados: dict[str, str], db: Session = Depends(get_db), _u=D
 # --------------------------------------------------------------------------- fila e avaliação
 @router.get("/avaliacoes/fila")
 def fila(request: Request, operador: str | None = None, data_inicio: date | None = None, data_fim: date | None = None,
-         page: int = 1, page_size: int = 30, ordem: str = Query("antigas", pattern="^(antigas|recentes)$"),
+         page: int = 1, page_size: int = 30, ordem: str = Query("prioridade", pattern="^(prioridade|antigas|recentes)$"),
          db: Session = Depends(get_db), grupos=Depends(escopo_equipe)):
     """Ligações com gravação esperando a monitoria (e rascunhos em andamento), mais antigas primeiro."""
     stmt = select(Call).where(Call.status.in_((avaliacoes.PENDENTE_AVALIACAO, avaliacoes.EM_AVALIACAO)))
@@ -308,10 +314,20 @@ def fila(request: Request, operador: str | None = None, data_inicio: date | None
         stmt = stmt.where(Call.data_ligacao <= datetime.combine(data_fim, time.max))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     page_size = max(1, min(page_size, 100))
-    ordenar = ((Call.data_ligacao.desc().nullslast(), Call.id.desc()) if ordem == "recentes"
-               else (Call.data_ligacao.asc().nullslast(), Call.id))
-    calls = db.scalars(stmt.order_by(*ordenar)
-                       .offset((max(page, 1) - 1) * page_size).limit(page_size)).all()
+    motivos: dict[int, list[str]] = {}
+    if ordem == "prioridade":
+        # amostragem inteligente: cota por operador, sinais de risco e sorteio (até 5000 ligações do período)
+        candidatas = db.scalars(stmt.order_by(Call.data_ligacao.asc().nullslast(), Call.id).limit(5000)).all()
+        fila_ord = amostragem.ordenar(db, list(candidatas), agora().date(), int(parametro(db, "cota_semanal")),
+                                      int(parametro(db, "fila_sorteio_pct")))
+        pagina = fila_ord[(max(page, 1) - 1) * page_size:max(page, 1) * page_size]
+        calls = [i.call for i in pagina]
+        motivos = {i.call.id: i.motivos for i in pagina}
+    else:
+        ordenar = ((Call.data_ligacao.desc().nullslast(), Call.id.desc()) if ordem == "recentes"
+                   else (Call.data_ligacao.asc().nullslast(), Call.id))
+        calls = db.scalars(stmt.order_by(*ordenar)
+                           .offset((max(page, 1) - 1) * page_size).limit(page_size)).all()
     avs = {a.id: a for a in db.scalars(select(Avaliacao).where(
         Avaliacao.id.in_([c.avaliacao_id for c in calls if c.avaliacao_id] or [-1])))}
     u = _usuario(request)
@@ -329,6 +345,7 @@ def fila(request: Request, operador: str | None = None, data_inicio: date | None
             "tabulacao_operador": c.tabulacao_operador, "grupo": c.grupo_origem, "status": c.status,
             "tem_audio": (estado_audio := audio.estado(c)) != audio.INDISPONIVEL,
             "audio_estado": estado_audio,  # a gravação é baixada do Argus quando a monitora abre a ligação
+            "motivos": motivos.get(c.id, []),
             "rascunho": {"monitora": a.monitora_nome, "trava": a.trava_nome if avaliacoes.trava_ativa(a) else None,
                          "minha": avaliacoes.trava_ativa(a) and avaliacoes.e_minha(a, u)} if a else None,
         })
