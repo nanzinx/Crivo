@@ -15,3 +15,6 @@ node_modules/
 data/
 backend/doc-api-argus.*
 backend/csv_probe.txt
+
+# gerado pelo Next (muda entre o painel e a cópia de teste)
+frontend/next-env.d.ts

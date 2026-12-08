@@ -9,6 +9,10 @@ $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
 Write-Host "-> baixando a versão nova (git pull)"
+# arquivos que o próprio Next regrava ao compilar (painel e cópia de teste): não são mudança de verdade
+$antes = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+git checkout -- frontend/tsconfig.json frontend/next-env.d.ts 2>&1 | Out-Null
+$ErrorActionPreference = $antes
 git pull --ff-only
 if ($LASTEXITCODE -ne 0) { throw "git pull falhou: há mudanças locais? Rode 'git status' e me mande o resultado." }
 
